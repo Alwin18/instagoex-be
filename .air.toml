@@ -1,0 +1,32 @@
+root = "."
+testdata_dir = "testdata"
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/main ./cmd/api"
+  bin = "./tmp/main"
+  full_bin = "./tmp/main"
+  include_ext = ["go", "env", "yaml", "yml", "json"]
+  exclude_dir = ["tmp", "vendor", ".git", "coverage"]
+  exclude_regex = ["_test.go"]
+  delay = 500
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = 500
+
+[color]
+  app = ""
+  build = "yellow"
+  main = "magenta"
+  runner = "green"
+  watcher = "cyan"
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = true
+
+[screen]
+  clear_on_rebuild = false
+  keep_scroll = true
