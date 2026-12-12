@@ -12,6 +12,7 @@ import (
 	"insta-go/internal/shared/db/sqlc"
 	jwtutil "insta-go/internal/shared/jwt"
 	"insta-go/internal/shared/logger"
+	minioutil "insta-go/internal/shared/minio"
 	redisutil "insta-go/internal/shared/redis"
 	"insta-go/internal/shared/validator"
 )
@@ -24,6 +25,7 @@ type Container struct {
 	TxManager *db.TxManager
 	Querier   *sqlc.Queries
 	Redis     *redis.Client
+	MinIO     *minioutil.Client
 	JWTMgr    *jwtutil.Manager
 	Validator *validator.Validator
 }
@@ -48,6 +50,14 @@ func NewContainer(ctx context.Context, cfg *config.Config) (*Container, error) {
 		return nil, err
 	}
 
+	minioClient, err := minioutil.NewClient(ctx, cfg)
+	if err != nil {
+		_ = rdb.Close()
+		pool.Close()
+		_ = log.Sync()
+		return nil, err
+	}
+
 	val, err := validator.New()
 	if err != nil {
 		_ = rdb.Close()
@@ -63,6 +73,7 @@ func NewContainer(ctx context.Context, cfg *config.Config) (*Container, error) {
 		TxManager: db.NewTxManager(pool),
 		Querier:   sqlc.New(pool),
 		Redis:     rdb,
+		MinIO:     minioClient,
 		JWTMgr:    jwtutil.NewManager(cfg.JWTSecret, cfg.JWTAccessTokenTTL, cfg.JWTRefreshTokenTTL),
 		Validator: val,
 	}, nil

@@ -25,6 +25,7 @@ func (s *stubTxRunner) RunInTx(ctx context.Context, fn func(txCtx context.Contex
 }
 
 type stubQuerier struct {
+	sqlc.Querier
 	createUserFn           func(ctx context.Context, arg sqlc.CreateUserParams) (sqlc.CreateUserRow, error)
 	getUserByIDFn          func(ctx context.Context, id uuid.UUID) (sqlc.User, error)
 	getUserByIdentifierFn  func(ctx context.Context, identifier string) (sqlc.GetUserByIdentifierRow, error)

@@ -13,6 +13,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adjustUserCounters = `-- name: AdjustUserCounters :exec
+UPDATE users
+SET posts_count = GREATEST(0, posts_count + $2::int),
+    followers_count = GREATEST(0, followers_count + $3::int),
+    following_count = GREATEST(0, following_count + $4::int),
+    updated_at = NOW()
+WHERE id = $1
+`
+
+type AdjustUserCountersParams struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	PostsDelta     int32     `db:"posts_delta" json:"posts_delta"`
+	FollowersDelta int32     `db:"followers_delta" json:"followers_delta"`
+	FollowingDelta int32     `db:"following_delta" json:"following_delta"`
+}
+
+func (q *Queries) AdjustUserCounters(ctx context.Context, arg AdjustUserCountersParams) error {
+	_, err := q.db.Exec(ctx, adjustUserCounters,
+		arg.ID,
+		arg.PostsDelta,
+		arg.FollowersDelta,
+		arg.FollowingDelta,
+	)
+	return err
+}
+
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (username, full_name, email, password_hash)
 VALUES ($1, $2, LOWER($4::text), $3)
@@ -117,6 +143,64 @@ func (q *Queries) GetUserByIdentifier(ctx context.Context, identifier string) (G
 	return i, err
 }
 
+const getUserByUsername = `-- name: GetUserByUsername :one
+SELECT id, username, full_name, email, bio, website, avatar_media_id, is_private, is_verified, posts_count, followers_count, following_count, created_at, updated_at
+FROM users
+WHERE username = LOWER($1)
+`
+
+type GetUserByUsernameRow struct {
+	ID             uuid.UUID   `db:"id" json:"id"`
+	Username       string      `db:"username" json:"username"`
+	FullName       string      `db:"full_name" json:"full_name"`
+	Email          string      `db:"email" json:"email"`
+	Bio            string      `db:"bio" json:"bio"`
+	Website        string      `db:"website" json:"website"`
+	AvatarMediaID  pgtype.UUID `db:"avatar_media_id" json:"avatar_media_id"`
+	IsPrivate      bool        `db:"is_private" json:"is_private"`
+	IsVerified     bool        `db:"is_verified" json:"is_verified"`
+	PostsCount     int32       `db:"posts_count" json:"posts_count"`
+	FollowersCount int32       `db:"followers_count" json:"followers_count"`
+	FollowingCount int32       `db:"following_count" json:"following_count"`
+	CreatedAt      time.Time   `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time   `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) GetUserByUsername(ctx context.Context, lower string) (GetUserByUsernameRow, error) {
+	row := q.db.QueryRow(ctx, getUserByUsername, lower)
+	var i GetUserByUsernameRow
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.FullName,
+		&i.Email,
+		&i.Bio,
+		&i.Website,
+		&i.AvatarMediaID,
+		&i.IsPrivate,
+		&i.IsVerified,
+		&i.PostsCount,
+		&i.FollowersCount,
+		&i.FollowingCount,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockUsersOrdered = `-- name: LockUsersOrdered :exec
+SELECT id
+FROM users
+WHERE id = ANY($1::uuid[])
+ORDER BY id ASC
+FOR UPDATE
+`
+
+func (q *Queries) LockUsersOrdered(ctx context.Context, dollar_1 []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockUsersOrdered, dollar_1)
+	return err
+}
+
 const updateUserPassword = `-- name: UpdateUserPassword :exec
 UPDATE users
 SET password_hash = $2,
@@ -132,4 +216,100 @@ type UpdateUserPasswordParams struct {
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error {
 	_, err := q.db.Exec(ctx, updateUserPassword, arg.ID, arg.PasswordHash)
 	return err
+}
+
+const updateUserPrivacy = `-- name: UpdateUserPrivacy :one
+UPDATE users
+SET is_private = $2,
+    updated_at = NOW()
+WHERE id = $1
+RETURNING id, is_private, updated_at
+`
+
+type UpdateUserPrivacyParams struct {
+	ID        uuid.UUID `db:"id" json:"id"`
+	IsPrivate bool      `db:"is_private" json:"is_private"`
+}
+
+type UpdateUserPrivacyRow struct {
+	ID        uuid.UUID `db:"id" json:"id"`
+	IsPrivate bool      `db:"is_private" json:"is_private"`
+	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) UpdateUserPrivacy(ctx context.Context, arg UpdateUserPrivacyParams) (UpdateUserPrivacyRow, error) {
+	row := q.db.QueryRow(ctx, updateUserPrivacy, arg.ID, arg.IsPrivate)
+	var i UpdateUserPrivacyRow
+	err := row.Scan(&i.ID, &i.IsPrivate, &i.UpdatedAt)
+	return i, err
+}
+
+const updateUserProfile = `-- name: UpdateUserProfile :one
+UPDATE users
+SET full_name = COALESCE($2, full_name),
+    username = COALESCE($3, username),
+    bio = COALESCE($4, bio),
+    website = COALESCE($5, website),
+    avatar_media_id = CASE
+        WHEN $6::boolean THEN NULL
+        ELSE COALESCE($7, avatar_media_id)
+    END,
+    updated_at = NOW()
+WHERE id = $1
+RETURNING id, username, full_name, email, bio, website, avatar_media_id, is_private, is_verified, posts_count, followers_count, following_count, updated_at
+`
+
+type UpdateUserProfileParams struct {
+	ID            uuid.UUID   `db:"id" json:"id"`
+	FullName      *string     `db:"full_name" json:"full_name"`
+	Username      *string     `db:"username" json:"username"`
+	Bio           *string     `db:"bio" json:"bio"`
+	Website       *string     `db:"website" json:"website"`
+	ClearAvatar   bool        `db:"clear_avatar" json:"clear_avatar"`
+	AvatarMediaID pgtype.UUID `db:"avatar_media_id" json:"avatar_media_id"`
+}
+
+type UpdateUserProfileRow struct {
+	ID             uuid.UUID   `db:"id" json:"id"`
+	Username       string      `db:"username" json:"username"`
+	FullName       string      `db:"full_name" json:"full_name"`
+	Email          string      `db:"email" json:"email"`
+	Bio            string      `db:"bio" json:"bio"`
+	Website        string      `db:"website" json:"website"`
+	AvatarMediaID  pgtype.UUID `db:"avatar_media_id" json:"avatar_media_id"`
+	IsPrivate      bool        `db:"is_private" json:"is_private"`
+	IsVerified     bool        `db:"is_verified" json:"is_verified"`
+	PostsCount     int32       `db:"posts_count" json:"posts_count"`
+	FollowersCount int32       `db:"followers_count" json:"followers_count"`
+	FollowingCount int32       `db:"following_count" json:"following_count"`
+	UpdatedAt      time.Time   `db:"updated_at" json:"updated_at"`
+}
+
+func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error) {
+	row := q.db.QueryRow(ctx, updateUserProfile,
+		arg.ID,
+		arg.FullName,
+		arg.Username,
+		arg.Bio,
+		arg.Website,
+		arg.ClearAvatar,
+		arg.AvatarMediaID,
+	)
+	var i UpdateUserProfileRow
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.FullName,
+		&i.Email,
+		&i.Bio,
+		&i.Website,
+		&i.AvatarMediaID,
+		&i.IsPrivate,
+		&i.IsVerified,
+		&i.PostsCount,
+		&i.FollowersCount,
+		&i.FollowingCount,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type Service struct {
@@ -275,9 +274,8 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, req Chan
 }
 
 func mapCreateUserError(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		switch pgErr.ConstraintName {
+	if constraint, ok := db.UniqueConstraint(err); ok {
+		switch constraint {
 		case "users_username_key":
 			return apperr.Conflict(constants.ErrCodeConflictUsername, "Username sudah digunakan", map[string][]string{
 				"username": {"Username sudah terdaftar"},

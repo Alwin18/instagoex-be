@@ -8,18 +8,89 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Querier interface {
+	AdjustCommentLikesCount(ctx context.Context, arg AdjustCommentLikesCountParams) error
+	AdjustPostCounts(ctx context.Context, arg AdjustPostCountsParams) error
+	AdjustUserCounters(ctx context.Context, arg AdjustUserCountersParams) error
+	CountUnreadNotifications(ctx context.Context, recipientID uuid.UUID) (int64, error)
+	CreateComment(ctx context.Context, arg CreateCommentParams) (CreateCommentRow, error)
+	CreateEventNotification(ctx context.Context, arg CreateEventNotificationParams) error
+	CreateMediaAsset(ctx context.Context, arg CreateMediaAssetParams) (MediaAsset, error)
+	CreatePost(ctx context.Context, arg CreatePostParams) (CreatePostRow, error)
+	CreatePostMedia(ctx context.Context, arg CreatePostMediaParams) error
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (CreateRefreshTokenRow, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
+	CreateUserFollow(ctx context.Context, arg CreateUserFollowParams) (int64, error)
+	DecrementHashtags(ctx context.Context, dollar_1 []string) error
+	DeleteAllCloseFriends(ctx context.Context, userID uuid.UUID) error
+	DeleteCloseFriendPair(ctx context.Context, arg DeleteCloseFriendPairParams) error
+	DeleteCommentLike(ctx context.Context, arg DeleteCommentLikeParams) (int64, error)
+	DeleteFollowRequestByIDAndTarget(ctx context.Context, arg DeleteFollowRequestByIDAndTargetParams) (uuid.UUID, error)
+	DeleteFollowRequestByPair(ctx context.Context, arg DeleteFollowRequestByPairParams) (int64, error)
+	DeletePostLike(ctx context.Context, arg DeletePostLikeParams) (int64, error)
+	DeletePostRepost(ctx context.Context, arg DeletePostRepostParams) (int64, error)
+	DeletePostSave(ctx context.Context, arg DeletePostSaveParams) (int64, error)
+	DeleteToggleNotification(ctx context.Context, arg DeleteToggleNotificationParams) error
+	DeleteUserBlock(ctx context.Context, arg DeleteUserBlockParams) (int64, error)
+	DeleteUserFollow(ctx context.Context, arg DeleteUserFollowParams) (int64, error)
+	GetCommentByID(ctx context.Context, id uuid.UUID) (GetCommentByIDRow, error)
+	GetCommentRepliesBatch(ctx context.Context, arg GetCommentRepliesBatchParams) ([]GetCommentRepliesBatchRow, error)
+	GetFollowRequestsFeed(ctx context.Context, arg GetFollowRequestsFeedParams) ([]GetFollowRequestsFeedRow, error)
+	GetHomeFeedPosts(ctx context.Context, arg GetHomeFeedPostsParams) ([]GetHomeFeedPostsRow, error)
+	GetMediaAssetByID(ctx context.Context, id uuid.UUID) (MediaAsset, error)
+	GetNotificationsFeed(ctx context.Context, arg GetNotificationsFeedParams) ([]GetNotificationsFeedRow, error)
+	GetPostByID(ctx context.Context, id uuid.UUID) (GetPostByIDRow, error)
+	GetPostCommentsNewest(ctx context.Context, arg GetPostCommentsNewestParams) ([]GetPostCommentsNewestRow, error)
+	GetPostCommentsTop(ctx context.Context, arg GetPostCommentsTopParams) ([]GetPostCommentsTopRow, error)
+	GetPostDetail(ctx context.Context, arg GetPostDetailParams) (GetPostDetailRow, error)
+	GetPostMediaBatch(ctx context.Context, dollar_1 []uuid.UUID) ([]GetPostMediaBatchRow, error)
+	GetReadyOwnedMediaIDs(ctx context.Context, arg GetReadyOwnedMediaIDsParams) ([]uuid.UUID, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (GetRefreshTokenByHashForUpdateRow, error)
+	GetTopCommentsBatch(ctx context.Context, dollar_1 []uuid.UUID) ([]GetTopCommentsBatchRow, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	GetUserByIdentifier(ctx context.Context, identifier string) (GetUserByIdentifierRow, error)
+	GetUserByUsername(ctx context.Context, lower string) (GetUserByUsernameRow, error)
+	GetUserGridPosts(ctx context.Context, arg GetUserGridPostsParams) ([]GetUserGridPostsRow, error)
+	GetUserProfileOther(ctx context.Context, arg GetUserProfileOtherParams) (GetUserProfileOtherRow, error)
+	// ============================================================
+	// QUERIES LINTAS TABEL (MULTI-TABLE JOINS / CTES)
+	// ============================================================
+	GetUserProfileOwn(ctx context.Context, id uuid.UUID) (GetUserProfileOwnRow, error)
+	GetUserRepostedPosts(ctx context.Context, arg GetUserRepostedPostsParams) ([]GetUserRepostedPostsRow, error)
+	GetUserSavedPosts(ctx context.Context, arg GetUserSavedPostsParams) ([]GetUserSavedPostsRow, error)
+	GetUserTaggedPosts(ctx context.Context, arg GetUserTaggedPostsParams) ([]GetUserTaggedPostsRow, error)
+	HasBlockBetween(ctx context.Context, arg HasBlockBetweenParams) (bool, error)
+	IncrementHashtags(ctx context.Context, dollar_1 []string) error
+	InsertCloseFriendsBatch(ctx context.Context, arg InsertCloseFriendsBatchParams) error
+	InsertCommentLike(ctx context.Context, arg InsertCommentLikeParams) (int64, error)
+	InsertPostLike(ctx context.Context, arg InsertPostLikeParams) (int64, error)
+	InsertPostRepost(ctx context.Context, arg InsertPostRepostParams) (int64, error)
+	InsertPostSave(ctx context.Context, arg InsertPostSaveParams) (int64, error)
+	InsertPostUserTag(ctx context.Context, arg InsertPostUserTagParams) error
+	InsertUserBlock(ctx context.Context, arg InsertUserBlockParams) (int64, error)
+	IsFollowing(ctx context.Context, arg IsFollowingParams) (bool, error)
+	ListBlockedUsers(ctx context.Context, blockerID uuid.UUID) ([]ListBlockedUsersRow, error)
+	ListCloseFriends(ctx context.Context, userID uuid.UUID) ([]ListCloseFriendsRow, error)
+	LockUsersOrdered(ctx context.Context, dollar_1 []uuid.UUID) error
+	MarkAllNotificationsRead(ctx context.Context, recipientID uuid.UUID) error
+	MarkMediaAssetReady(ctx context.Context, arg MarkMediaAssetReadyParams) (MediaAsset, error)
+	MarkNotificationsReadByIDs(ctx context.Context, arg MarkNotificationsReadByIDsParams) error
 	RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
 	RevokeRefreshTokenByHash(ctx context.Context, arg RevokeRefreshTokenByHashParams) (int64, error)
 	RevokeRefreshTokenByID(ctx context.Context, id uuid.UUID) error
+	SetCommentPinned(ctx context.Context, arg SetCommentPinnedParams) (SetCommentPinnedRow, error)
+	SoftDeleteCommentTree(ctx context.Context, id uuid.UUID) (int64, error)
+	SoftDeletePost(ctx context.Context, arg SoftDeletePostParams) (SoftDeletePostRow, error)
+	UnpinPostComments(ctx context.Context, postID pgtype.UUID) error
+	UnpinReelComments(ctx context.Context, reelID pgtype.UUID) error
 	UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error
+	UpdateUserPrivacy(ctx context.Context, arg UpdateUserPrivacyParams) (UpdateUserPrivacyRow, error)
+	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error)
+	UpsertFollowRequest(ctx context.Context, arg UpsertFollowRequestParams) (uuid.UUID, error)
+	UpsertToggleNotification(ctx context.Context, arg UpsertToggleNotificationParams) error
 }
 
 var _ Querier = (*Queries)(nil)

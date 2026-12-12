@@ -5,9 +5,14 @@ import (
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 	"insta-go/internal/module/auth"
+	"insta-go/internal/module/media"
+	"insta-go/internal/module/notification"
+	"insta-go/internal/module/post"
+	"insta-go/internal/module/user"
 	"insta-go/internal/shared/db"
 	"insta-go/internal/shared/db/sqlc"
 	jwtutil "insta-go/internal/shared/jwt"
+	minioutil "insta-go/internal/shared/minio"
 	"insta-go/internal/shared/response"
 	"insta-go/internal/shared/validator"
 )
@@ -18,6 +23,7 @@ type Deps struct {
 	TxRunner  db.TxRunner
 	JWTMgr    *jwtutil.Manager
 	Redis     *redis.Client
+	MinIO     *minioutil.Client
 	Validator *validator.Validator
 	Logger    *zap.Logger
 	PingDB    func(ctx *fiber.Ctx) error
@@ -37,6 +43,17 @@ func RegisterRoutes(app *fiber.App, d Deps) {
 	v1 := app.Group("/api/v1")
 
 	authSvc := auth.NewService(d.Querier, d.TxRunner, d.JWTMgr)
-	authHandler := auth.NewHandler(authSvc, d.Validator)
-	auth.RegisterRoutes(v1, authHandler, d.JWTMgr, d.Redis, d.Logger)
+	auth.RegisterRoutes(v1, auth.NewHandler(authSvc, d.Validator), d.JWTMgr, d.Redis, d.Logger)
+
+	mediaSvc := media.NewService(d.Querier, d.MinIO)
+	media.RegisterRoutes(v1, media.NewHandler(mediaSvc, d.Validator), d.JWTMgr, d.Redis, d.Logger)
+
+	userSvc := user.NewService(d.Querier, d.TxRunner, d.MinIO)
+	user.RegisterRoutes(v1, user.NewHandler(userSvc, d.Validator), d.JWTMgr)
+
+	postSvc := post.NewService(d.Querier, d.TxRunner, d.MinIO)
+	post.RegisterRoutes(v1, post.NewHandler(postSvc, d.Validator), d.JWTMgr)
+
+	notifSvc := notification.NewService(d.Querier, d.TxRunner, d.MinIO)
+	notification.RegisterRoutes(v1, notification.NewHandler(notifSvc, d.Validator), d.JWTMgr)
 }

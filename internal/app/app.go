@@ -51,6 +51,7 @@ func New(c *Container) *App {
 		TxRunner:  c.TxManager,
 		JWTMgr:    c.JWTMgr,
 		Redis:     c.Redis,
+		MinIO:     c.MinIO,
 		Validator: c.Validator,
 		Logger:    c.Logger,
 		PingDB: func(ctx *fiber.Ctx) error {
