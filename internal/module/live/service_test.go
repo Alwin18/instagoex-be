@@ -6,11 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"insta-go/internal/shared/db/sqlc"
 	apperr "insta-go/internal/shared/errors"
 	jwtutil "insta-go/internal/shared/jwt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type stubTx struct{}
@@ -21,7 +22,7 @@ func (s *stubTx) RunInTx(ctx context.Context, fn func(txCtx context.Context) err
 
 type stubURLs struct{}
 
-func (s *stubURLs) PublicURL(k string) string { return "https://cdn.serambi.id/" + k }
+func (s *stubURLs) PublicURL(k string) string { return "https://cdn.insta-go.id/" + k }
 
 type stubRoomWS struct {
 	events []string

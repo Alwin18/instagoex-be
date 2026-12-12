@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	pubSubChannel = "serambi:ws:events"
+	pubSubChannel = "insta-go:ws:events"
 	presenceTTL   = 60 * time.Second
 	pingInterval  = 30 * time.Second
 )

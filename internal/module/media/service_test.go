@@ -5,10 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/minio/minio-go/v7"
 	"insta-go/internal/shared/constants"
 	"insta-go/internal/shared/db/sqlc"
+
+	"github.com/google/uuid"
+	"github.com/minio/minio-go/v7"
 )
 
 type stubStorage struct {
@@ -17,7 +18,7 @@ type stubStorage struct {
 }
 
 func (s *stubStorage) PresignPut(_ context.Context, key string, _ time.Duration) (string, error) {
-	return "https://minio.local/serambi/" + key + "?sig=ok", nil
+	return "https://minio.local/insta-go/" + key + "?sig=ok", nil
 }
 func (s *stubStorage) StatObject(_ context.Context, _ string) (minio.ObjectInfo, error) {
 	if s.statErr != nil {
@@ -26,7 +27,7 @@ func (s *stubStorage) StatObject(_ context.Context, _ string) (minio.ObjectInfo,
 	return minio.ObjectInfo{Size: s.statSize}, nil
 }
 func (s *stubStorage) PublicURL(key string) string {
-	return "https://cdn.serambi.id/" + key
+	return "https://cdn.insta-go.id/" + key
 }
 
 type stubMediaQuerier struct {
@@ -104,7 +105,7 @@ func TestCompleteOwnershipAndStat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected complete error: %v", err)
 	}
-	if res.Status != "ready" || res.PreviewURL != "https://cdn.serambi.id/raw/post_image/a/b.jpg" {
+	if res.Status != "ready" || res.PreviewURL != "https://cdn.insta-go.id/raw/post_image/a/b.jpg" {
 		t.Fatalf("unexpected complete response: %+v", res)
 	}
 }

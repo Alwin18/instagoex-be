@@ -5,13 +5,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"insta-go/internal/shared/db/sqlc"
+
+	"github.com/google/uuid"
 )
 
 type stubURLs struct{}
 
-func (s *stubURLs) PublicURL(k string) string { return "https://cdn.serambi.id/" + k }
+func (s *stubURLs) PublicURL(k string) string { return "https://cdn.insta-go.id/" + k }
 
 type stubExploreQuerier struct {
 	sqlc.Querier

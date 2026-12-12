@@ -8,33 +8,30 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"insta-go/internal/shared/db/sqlc"
+	minioutil "insta-go/internal/shared/minio"
+
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 	"go.uber.org/zap"
-	"insta-go/internal/shared/db/sqlc"
-	minioutil "insta-go/internal/shared/minio"
 )
 
 const TaskTypeMediaTranscode = "media:transcode"
 
-// MediaTranscodePayload identifies the uploaded asset to post-process.
 type MediaTranscodePayload struct {
 	MediaID uuid.UUID `json:"media_id"`
 }
 
-// Enqueuer wraps asynq.Client for nil-safe task dispatching.
 type Enqueuer struct {
 	client *asynq.Client
 }
 
-// NewEnqueuer creates a task Enqueuer pointing to Redis/OneKey.
 func NewEnqueuer(redisAddr string) *Enqueuer {
 	return &Enqueuer{
 		client: asynq.NewClient(asynq.RedisClientOpt{Addr: redisAddr}),
 	}
 }
 
-// Close closes the underlying Asynq Redis connection.
 func (e *Enqueuer) Close() error {
 	if e == nil || e.client == nil {
 		return nil
@@ -42,7 +39,6 @@ func (e *Enqueuer) Close() error {
 	return e.client.Close()
 }
 
-// EnqueueMediaTranscode schedules async media post-processing.
 func (e *Enqueuer) EnqueueMediaTranscode(ctx context.Context, mediaID uuid.UUID) error {
 	if e == nil || e.client == nil {
 		return nil
@@ -58,19 +54,16 @@ func (e *Enqueuer) EnqueueMediaTranscode(ctx context.Context, mediaID uuid.UUID)
 	return nil
 }
 
-// MediaHandler processes uploaded media (extracts video poster frame when ffmpeg is available).
 type MediaHandler struct {
 	q       sqlc.Querier
 	storage *minioutil.Client
 	log     *zap.Logger
 }
 
-// NewMediaHandler constructs a MediaHandler.
 func NewMediaHandler(q sqlc.Querier, storage *minioutil.Client, log *zap.Logger) *MediaHandler {
 	return &MediaHandler{q: q, storage: storage, log: log}
 }
 
-// ProcessTask handles media:transcode jobs.
 func (h *MediaHandler) ProcessTask(ctx context.Context, t *asynq.Task) error {
 	var p MediaTranscodePayload
 	if err := json.Unmarshal(t.Payload(), &p); err != nil {
@@ -109,7 +102,7 @@ func (h *MediaHandler) tryExtractVideoPoster(ctx context.Context, asset sqlc.Med
 		return "", err
 	}
 
-	tmpDir, err := os.MkdirTemp("", "serambi-transcode-*")
+	tmpDir, err := os.MkdirTemp("", "insta-go-transcode-*")
 	if err != nil {
 		return "", err
 	}

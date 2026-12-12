@@ -6,8 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"insta-go/internal/shared/db/sqlc"
+
+	"github.com/google/uuid"
 )
 
 type stubTx struct{}
@@ -18,17 +19,17 @@ func (s *stubTx) RunInTx(ctx context.Context, fn func(txCtx context.Context) err
 
 type stubURLs struct{}
 
-func (s *stubURLs) PublicURL(k string) string { return "https://cdn.serambi.id/" + k }
+func (s *stubURLs) PublicURL(k string) string { return "https://cdn.insta-go.id/" + k }
 
 type stubStoryQuerier struct {
 	sqlc.Querier
-	story         sqlc.Story
-	poll          sqlc.StoryPoll
-	savedVoteOpt  string
-	createdMsg    sqlc.CreateMessageParams
-	replyBucket   []sqlc.UpsertConversationParticipantParams
-	authorUser    sqlc.User
-	isFollowing   bool
+	story        sqlc.Story
+	poll         sqlc.StoryPoll
+	savedVoteOpt string
+	createdMsg   sqlc.CreateMessageParams
+	replyBucket  []sqlc.UpsertConversationParticipantParams
+	authorUser   sqlc.User
+	isFollowing  bool
 }
 
 func (q *stubStoryQuerier) GetStoryByID(context.Context, uuid.UUID) (sqlc.Story, error) {

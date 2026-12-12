@@ -5,15 +5,16 @@ import (
 	"fmt"
 	"time"
 
+	apphttp "insta-go/internal/http"
+	"insta-go/internal/http/middleware"
+	"insta-go/internal/shared/ws"
+
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	"github.com/gofiber/fiber/v2/middleware/helmet"
 	fiberlogger "github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
 	"go.uber.org/zap"
-	apphttp "insta-go/internal/http"
-	"insta-go/internal/http/middleware"
-	"insta-go/internal/shared/ws"
 )
 
 // App wraps the Fiber server and its dependency container.
@@ -26,7 +27,7 @@ type App struct {
 // New constructs a configured Fiber App with middleware and module routes.
 func New(c *Container) *App {
 	f := fiber.New(fiber.Config{
-		AppName:               "Serambi API",
+		AppName:               "Insta Go",
 		ReadTimeout:           15 * time.Second,
 		WriteTimeout:          15 * time.Second,
 		IdleTimeout:           60 * time.Second,

@@ -5,10 +5,11 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/google/uuid"
 	"insta-go/internal/shared/constants"
 	"insta-go/internal/shared/db/sqlc"
 	apperr "insta-go/internal/shared/errors"
+
+	"github.com/google/uuid"
 )
 
 type stubTx struct{}
@@ -23,7 +24,7 @@ func (s *stubURLs) PublicURL(k string) string {
 	if k == "" {
 		return ""
 	}
-	return "https://cdn.serambi.id/" + k
+	return "https://cdn.insta-go.id/" + k
 }
 
 type stubUserQuerier struct {
