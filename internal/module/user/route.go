@@ -1,9 +1,10 @@
 package user
 
 import (
-	"github.com/gofiber/fiber/v2"
 	"insta-go/internal/http/middleware"
 	jwtutil "insta-go/internal/shared/jwt"
+
+	"github.com/gofiber/fiber/v2"
 )
 
 // RegisterRoutes mounts /users/me* routes before parameterized /users/:username* routes.
