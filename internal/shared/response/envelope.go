@@ -14,7 +14,7 @@ type CursorMeta struct {
 type ApiResponse[T any] struct {
 	Success bool                `json:"success"`
 	Message string              `json:"message"`
-	Data    T                   `json:"data,omitempty"`
+	Data    T                   `json:"data"`
 	Meta    *CursorMeta         `json:"meta,omitempty"`
 	Code    string              `json:"code,omitempty"`
 	Errors  map[string][]string `json:"errors,omitempty"`

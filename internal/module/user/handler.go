@@ -1,12 +1,13 @@
 package user
 
 import (
-	"github.com/gofiber/fiber/v2"
 	"insta-go/internal/http/middleware"
 	apperr "insta-go/internal/shared/errors"
 	"insta-go/internal/shared/pagination"
 	"insta-go/internal/shared/response"
 	"insta-go/internal/shared/validator"
+
+	"github.com/gofiber/fiber/v2"
 )
 
 // Handler exposes /users/me and /users/:username HTTP endpoints.
