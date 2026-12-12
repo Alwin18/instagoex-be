@@ -18,7 +18,7 @@ func RegisterRoutes(v1 fiber.Router, h *Handler, jwtMgr *jwtutil.Manager, rdb *r
 	authLimit := middleware.RateLimit(rdb, log, "auth", 20, time.Minute)
 	g.Post("/register", authLimit, h.Register)
 	g.Post("/login", authLimit, h.Login)
-	g.Post("/refresh", authLimit, h.Refresh)
+	g.Post("/refresh-token", authLimit, h.Refresh)
 
 	protected := middleware.AuthJWT(jwtMgr)
 	g.Post("/logout", protected, h.Logout)
