@@ -606,3 +606,245 @@ WHERE p.deleted_at IS NULL
   )
 ORDER BY p.created_at DESC, p.id DESC
 LIMIT $1;
+
+-- name: GetReelsFeedAll :many
+SELECT
+    r.id, r.author_id, r.caption, r.category, r.audio_title,
+    r.likes_count, r.comments_count, r.shares_count, r.reposts_count, r.created_at,
+    COALESCE(ma.processed_key, ma.raw_key)::text AS video_key,
+    COALESCE(ma.poster_key, '')::text AS poster_key,
+    u.username, u.full_name,
+    COALESCE(uma.processed_key, uma.raw_key, '')::text AS avatar_key,
+    EXISTS (SELECT 1 FROM reel_likes rl WHERE rl.reel_id = r.id AND rl.user_id = sqlc.arg('viewer_id')::uuid) AS is_liked,
+    EXISTS (SELECT 1 FROM reel_saves rs WHERE rs.reel_id = r.id AND rs.user_id = sqlc.arg('viewer_id')::uuid) AS is_saved,
+    EXISTS (SELECT 1 FROM reel_reposts rr WHERE rr.reel_id = r.id AND rr.user_id = sqlc.arg('viewer_id')::uuid) AS is_reposted,
+    EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = sqlc.arg('viewer_id')::uuid AND uf.following_id = r.author_id) AS is_following_author
+FROM reels r
+JOIN media_assets ma ON ma.id = r.media_id
+JOIN users u ON u.id = r.author_id
+LEFT JOIN media_assets uma ON uma.id = u.avatar_media_id
+WHERE r.deleted_at IS NULL
+  AND (
+      u.is_private = FALSE
+      OR r.author_id = sqlc.arg('viewer_id')::uuid
+      OR EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = sqlc.arg('viewer_id')::uuid AND uf.following_id = r.author_id)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = sqlc.arg('viewer_id')::uuid AND ub.blocked_id = r.author_id)
+         OR (ub.blocker_id = r.author_id AND ub.blocked_id = sqlc.arg('viewer_id')::uuid)
+  )
+  AND (
+      sqlc.narg('cursor_time')::timestamptz IS NULL
+      OR sqlc.narg('cursor_id')::uuid IS NULL
+      OR (r.created_at, r.id) < (sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid)
+  )
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $1;
+
+-- name: GetReelsFeedFriends :many
+WITH followed_authors AS (
+    SELECT sqlc.arg('viewer_id')::uuid AS author_id
+    UNION ALL
+    SELECT following_id AS author_id FROM user_follows WHERE follower_id = sqlc.arg('viewer_id')::uuid
+)
+SELECT
+    r.id, r.author_id, r.caption, r.category, r.audio_title,
+    r.likes_count, r.comments_count, r.shares_count, r.reposts_count, r.created_at,
+    COALESCE(ma.processed_key, ma.raw_key)::text AS video_key,
+    COALESCE(ma.poster_key, '')::text AS poster_key,
+    u.username, u.full_name,
+    COALESCE(uma.processed_key, uma.raw_key, '')::text AS avatar_key,
+    EXISTS (SELECT 1 FROM reel_likes rl WHERE rl.reel_id = r.id AND rl.user_id = sqlc.arg('viewer_id')::uuid) AS is_liked,
+    EXISTS (SELECT 1 FROM reel_saves rs WHERE rs.reel_id = r.id AND rs.user_id = sqlc.arg('viewer_id')::uuid) AS is_saved,
+    EXISTS (SELECT 1 FROM reel_reposts rr WHERE rr.reel_id = r.id AND rr.user_id = sqlc.arg('viewer_id')::uuid) AS is_reposted,
+    TRUE AS is_following_author
+FROM followed_authors fa
+JOIN reels r ON r.author_id = fa.author_id
+JOIN media_assets ma ON ma.id = r.media_id
+JOIN users u ON u.id = r.author_id
+LEFT JOIN media_assets uma ON uma.id = u.avatar_media_id
+WHERE r.deleted_at IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = sqlc.arg('viewer_id')::uuid AND ub.blocked_id = r.author_id)
+         OR (ub.blocker_id = r.author_id AND ub.blocked_id = sqlc.arg('viewer_id')::uuid)
+  )
+  AND (
+      sqlc.narg('cursor_time')::timestamptz IS NULL
+      OR sqlc.narg('cursor_id')::uuid IS NULL
+      OR (r.created_at, r.id) < (sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid)
+  )
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $1;
+
+-- name: GetReelDetail :one
+SELECT
+    r.id, r.author_id, r.caption, r.category, r.audio_title,
+    r.likes_count, r.comments_count, r.shares_count, r.reposts_count, r.created_at,
+    COALESCE(ma.processed_key, ma.raw_key)::text AS video_key,
+    COALESCE(ma.poster_key, '')::text AS poster_key,
+    u.username, u.full_name, u.is_private,
+    COALESCE(uma.processed_key, uma.raw_key, '')::text AS avatar_key,
+    EXISTS (SELECT 1 FROM reel_likes rl WHERE rl.reel_id = r.id AND rl.user_id = sqlc.arg('viewer_id')::uuid) AS is_liked,
+    EXISTS (SELECT 1 FROM reel_saves rs WHERE rs.reel_id = r.id AND rs.user_id = sqlc.arg('viewer_id')::uuid) AS is_saved,
+    EXISTS (SELECT 1 FROM reel_reposts rr WHERE rr.reel_id = r.id AND rr.user_id = sqlc.arg('viewer_id')::uuid) AS is_reposted,
+    EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = sqlc.arg('viewer_id')::uuid AND uf.following_id = r.author_id) AS is_following_author,
+    EXISTS (
+        SELECT 1 FROM user_blocks ub
+        WHERE (ub.blocker_id = sqlc.arg('viewer_id')::uuid AND ub.blocked_id = r.author_id)
+           OR (ub.blocker_id = r.author_id AND ub.blocked_id = sqlc.arg('viewer_id')::uuid)
+    ) AS is_blocked
+FROM reels r
+JOIN media_assets ma ON ma.id = r.media_id
+JOIN users u ON u.id = r.author_id
+LEFT JOIN media_assets uma ON uma.id = u.avatar_media_id
+WHERE r.id = sqlc.arg('reel_id')::uuid AND r.deleted_at IS NULL;
+
+-- name: GetReelCommentsNewest :many
+SELECT
+    c.id, c.author_id, c.content, c.gif_url, c.is_pinned, c.likes_count, c.created_at,
+    u.username, COALESCE(ma.processed_key, ma.raw_key, '')::text AS avatar_key,
+    EXISTS (SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = sqlc.arg('viewer_id')::uuid) AS is_liked
+FROM comments c
+JOIN users u ON u.id = c.author_id
+LEFT JOIN media_assets ma ON ma.id = u.avatar_media_id
+WHERE c.reel_id = sqlc.arg('reel_id')::uuid
+  AND c.parent_id IS NULL
+  AND c.deleted_at IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = sqlc.arg('viewer_id')::uuid AND ub.blocked_id = c.author_id)
+         OR (ub.blocker_id = c.author_id AND ub.blocked_id = sqlc.arg('viewer_id')::uuid)
+  )
+  AND (
+      sqlc.narg('cursor_pinned')::boolean IS NULL
+      OR sqlc.narg('cursor_time')::timestamptz IS NULL
+      OR sqlc.narg('cursor_id')::uuid IS NULL
+      OR (c.is_pinned, c.created_at, c.id) < (sqlc.narg('cursor_pinned')::boolean, sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid)
+  )
+ORDER BY c.is_pinned DESC, c.created_at DESC, c.id DESC
+LIMIT $1;
+
+-- name: GetReelCommentsTop :many
+SELECT
+    c.id, c.author_id, c.content, c.gif_url, c.is_pinned, c.likes_count, c.created_at,
+    u.username, COALESCE(ma.processed_key, ma.raw_key, '')::text AS avatar_key,
+    EXISTS (SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = sqlc.arg('viewer_id')::uuid) AS is_liked
+FROM comments c
+JOIN users u ON u.id = c.author_id
+LEFT JOIN media_assets ma ON ma.id = u.avatar_media_id
+WHERE c.reel_id = sqlc.arg('reel_id')::uuid
+  AND c.parent_id IS NULL
+  AND c.deleted_at IS NULL
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = sqlc.arg('viewer_id')::uuid AND ub.blocked_id = c.author_id)
+         OR (ub.blocker_id = c.author_id AND ub.blocked_id = sqlc.arg('viewer_id')::uuid)
+  )
+  AND (
+      sqlc.narg('cursor_pinned')::boolean IS NULL
+      OR sqlc.narg('cursor_likes')::int IS NULL
+      OR sqlc.narg('cursor_time')::timestamptz IS NULL
+      OR sqlc.narg('cursor_id')::uuid IS NULL
+      OR (c.is_pinned, c.likes_count, c.created_at, c.id) < (sqlc.narg('cursor_pinned')::boolean, sqlc.narg('cursor_likes')::int, sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid)
+  )
+ORDER BY c.is_pinned DESC, c.likes_count DESC, c.created_at DESC, c.id DESC
+LIMIT $1;
+
+-- name: GetFriendsNotes :many
+SELECT
+    n.user_id, u.username,
+    COALESCE(ma.processed_key, ma.raw_key, '')::text AS avatar_key,
+    n.content, n.music_title, n.expires_at
+FROM notes n
+JOIN users u ON u.id = n.user_id
+LEFT JOIN media_assets ma ON ma.id = u.avatar_media_id
+WHERE n.expires_at > NOW()
+  AND (
+      n.user_id = sqlc.arg('viewer_id')::uuid
+      OR EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = sqlc.arg('viewer_id')::uuid AND uf.following_id = n.user_id)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = sqlc.arg('viewer_id')::uuid AND ub.blocked_id = n.user_id)
+         OR (ub.blocker_id = n.user_id AND ub.blocked_id = sqlc.arg('viewer_id')::uuid)
+  )
+ORDER BY (n.user_id = sqlc.arg('viewer_id')::uuid) DESC, n.updated_at DESC;
+
+-- name: GetConversationsInbox :many
+SELECT
+    c.id,
+    cp.bucket,
+    cp.unread_count,
+    cp.last_message_at,
+    peer.id AS peer_id,
+    peer.username AS peer_username,
+    peer.full_name AS peer_full_name,
+    COALESCE(pma.processed_key, pma.raw_key, '')::text AS peer_avatar_key,
+    EXISTS (
+        SELECT 1 FROM stories s
+        WHERE s.author_id = peer.id AND s.archived = FALSE AND s.expires_at > NOW()
+    ) AS peer_has_active_story,
+    COALESCE(lm.msg_type::text, 'text')::text AS last_msg_type,
+    COALESCE(lm.body, '')::text AS last_msg_body
+FROM conversation_participants cp
+JOIN conversations c ON c.id = cp.conversation_id
+JOIN conversation_participants cp2 ON cp2.conversation_id = c.id AND cp2.user_id <> cp.user_id
+JOIN users peer ON peer.id = cp2.user_id
+LEFT JOIN media_assets pma ON pma.id = peer.avatar_media_id
+LEFT JOIN messages lm ON lm.id = c.last_message_id
+WHERE cp.user_id = sqlc.arg('viewer_id')::uuid
+  AND cp.bucket = sqlc.arg('bucket')::conversation_bucket
+  AND cp.last_message_at IS NOT NULL
+  AND (
+      sqlc.arg('q')::text = ''
+      OR peer.username ILIKE '%' || sqlc.arg('q')::text || '%'
+      OR peer.full_name ILIKE '%' || sqlc.arg('q')::text || '%'
+  )
+  AND (
+      sqlc.narg('cursor_time')::timestamptz IS NULL
+      OR sqlc.narg('cursor_id')::uuid IS NULL
+      OR (cp.last_message_at, cp.conversation_id) < (sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid)
+  )
+ORDER BY cp.last_message_at DESC, cp.conversation_id DESC
+LIMIT $1;
+
+-- name: GetConversationMessages :many
+SELECT
+    m.id, m.sender_id, m.msg_type, m.body,
+    m.media_id, COALESCE(ma.processed_key, ma.raw_key, '')::text AS media_key,
+    m.shared_post_id, m.shared_reel_id, m.story_id, m.reply_to_id, m.created_at,
+    COALESCE(rto.body, '')::text AS reply_body
+FROM messages m
+LEFT JOIN media_assets ma ON ma.id = m.media_id
+LEFT JOIN messages rto ON rto.id = m.reply_to_id
+WHERE m.conversation_id = sqlc.arg('conversation_id')::uuid
+  AND (
+      sqlc.narg('cursor_time')::timestamptz IS NULL
+      OR sqlc.narg('cursor_id')::uuid IS NULL
+      OR (m.created_at, m.id) < (sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid)
+  )
+ORDER BY m.created_at DESC, m.id DESC
+LIMIT $1;
+
+-- name: GetLiveStreamDetail :one
+SELECT
+    ls.id, ls.host_id, ls.title, ls.playback_url, ls.status, ls.viewer_count, ls.started_at, ls.ended_at,
+    u.username AS host_username, u.full_name AS host_full_name,
+    COALESCE(ma.processed_key, ma.raw_key, '')::text AS host_avatar_key
+FROM live_streams ls
+JOIN users u ON u.id = ls.host_id
+LEFT JOIN media_assets ma ON ma.id = u.avatar_media_id
+WHERE ls.id = $1;
+
+-- name: GetRecentLiveComments :many
+SELECT
+    lc.id, lc.live_id, lc.author_id, lc.content, lc.is_pinned, lc.created_at,
+    u.username, COALESCE(ma.processed_key, ma.raw_key, '')::text AS avatar_key
+FROM live_comments lc
+JOIN users u ON u.id = lc.author_id
+LEFT JOIN media_assets ma ON ma.id = u.avatar_media_id
+WHERE lc.live_id = $1
+ORDER BY lc.is_pinned DESC, lc.created_at DESC
+LIMIT $2;

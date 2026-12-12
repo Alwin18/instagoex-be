@@ -58,3 +58,28 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 	)
 	return i, err
 }
+
+const getMessageByID = `-- name: GetMessageByID :one
+SELECT id, conversation_id, sender_id, msg_type, body, media_id, shared_post_id, shared_reel_id, story_id, reply_to_id, created_at
+FROM messages
+WHERE id = $1
+`
+
+func (q *Queries) GetMessageByID(ctx context.Context, id uuid.UUID) (Message, error) {
+	row := q.db.QueryRow(ctx, getMessageByID, id)
+	var i Message
+	err := row.Scan(
+		&i.ID,
+		&i.ConversationID,
+		&i.SenderID,
+		&i.MsgType,
+		&i.Body,
+		&i.MediaID,
+		&i.SharedPostID,
+		&i.SharedReelID,
+		&i.StoryID,
+		&i.ReplyToID,
+		&i.CreatedAt,
+	)
+	return i, err
+}

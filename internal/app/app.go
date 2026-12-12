@@ -13,12 +13,14 @@ import (
 	"go.uber.org/zap"
 	apphttp "insta-go/internal/http"
 	"insta-go/internal/http/middleware"
+	"insta-go/internal/shared/ws"
 )
 
 // App wraps the Fiber server and its dependency container.
 type App struct {
 	fiber     *fiber.App
 	container *Container
+	wsHub     *ws.Hub
 }
 
 // New constructs a configured Fiber App with middleware and module routes.
@@ -46,6 +48,8 @@ func New(c *Container) *App {
 		TimeFormat: "2006-01-02 15:04:05",
 	}))
 
+	wsHub := ws.NewHub(c.Redis, c.JWTMgr, c.Logger)
+
 	apphttp.RegisterRoutes(f, apphttp.Deps{
 		Querier:   c.Querier,
 		TxRunner:  c.TxManager,
@@ -53,6 +57,7 @@ func New(c *Container) *App {
 		Redis:     c.Redis,
 		MinIO:     c.MinIO,
 		Enqueuer:  c.Enqueuer,
+		WSHub:     wsHub,
 		Validator: c.Validator,
 		Logger:    c.Logger,
 		PingDB: func(ctx *fiber.Ctx) error {
@@ -60,11 +65,12 @@ func New(c *Container) *App {
 		},
 	})
 
-	return &App{fiber: f, container: c}
+	return &App{fiber: f, container: c, wsHub: wsHub}
 }
 
 // Run starts listening and performs graceful shutdown when ctx is canceled.
 func (a *App) Run(ctx context.Context) error {
+	a.wsHub.Start(ctx)
 	stopWorkers := StartWorkers(ctx, a.container)
 	defer stopWorkers()
 

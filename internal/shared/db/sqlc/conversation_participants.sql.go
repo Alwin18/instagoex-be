@@ -12,6 +12,68 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getConversationParticipantIDs = `-- name: GetConversationParticipantIDs :many
+SELECT user_id
+FROM conversation_participants
+WHERE conversation_id = $1
+`
+
+func (q *Queries) GetConversationParticipantIDs(ctx context.Context, conversationID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, getConversationParticipantIDs, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const isConversationParticipant = `-- name: IsConversationParticipant :one
+SELECT EXISTS (
+    SELECT 1 FROM conversation_participants
+    WHERE conversation_id = $1 AND user_id = $2
+)
+`
+
+type IsConversationParticipantParams struct {
+	ConversationID uuid.UUID `db:"conversation_id" json:"conversation_id"`
+	UserID         uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) IsConversationParticipant(ctx context.Context, arg IsConversationParticipantParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isConversationParticipant, arg.ConversationID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const markConversationRead = `-- name: MarkConversationRead :exec
+UPDATE conversation_participants
+SET last_read_at = NOW(),
+    unread_count = 0
+WHERE conversation_id = $1 AND user_id = $2
+`
+
+type MarkConversationReadParams struct {
+	ConversationID uuid.UUID `db:"conversation_id" json:"conversation_id"`
+	UserID         uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+func (q *Queries) MarkConversationRead(ctx context.Context, arg MarkConversationReadParams) error {
+	_, err := q.db.Exec(ctx, markConversationRead, arg.ConversationID, arg.UserID)
+	return err
+}
+
 const updateParticipantOnNewMessage = `-- name: UpdateParticipantOnNewMessage :exec
 UPDATE conversation_participants
 SET last_message_at = $3,

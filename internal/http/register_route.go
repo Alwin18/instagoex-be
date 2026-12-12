@@ -1,14 +1,18 @@
 package http
 
 import (
+	"github.com/gofiber/contrib/websocket"
 	"github.com/gofiber/fiber/v2"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 	"insta-go/internal/module/auth"
+	"insta-go/internal/module/chat"
 	"insta-go/internal/module/explore"
+	"insta-go/internal/module/live"
 	"insta-go/internal/module/media"
 	"insta-go/internal/module/notification"
 	"insta-go/internal/module/post"
+	"insta-go/internal/module/reel"
 	"insta-go/internal/module/story"
 	"insta-go/internal/module/user"
 	"insta-go/internal/shared/db"
@@ -17,6 +21,7 @@ import (
 	minioutil "insta-go/internal/shared/minio"
 	"insta-go/internal/shared/response"
 	"insta-go/internal/shared/validator"
+	"insta-go/internal/shared/ws"
 	"insta-go/internal/worker"
 )
 
@@ -28,12 +33,13 @@ type Deps struct {
 	Redis     *redis.Client
 	MinIO     *minioutil.Client
 	Enqueuer  *worker.Enqueuer
+	WSHub     *ws.Hub
 	Validator *validator.Validator
 	Logger    *zap.Logger
 	PingDB    func(ctx *fiber.Ctx) error
 }
 
-// RegisterRoutes mounts health check and all versioned module endpoints.
+// RegisterRoutes mounts health check, WebSocket /ws, and all 10 versioned module routers.
 func RegisterRoutes(app *fiber.App, d Deps) {
 	app.Get("/health", func(c *fiber.Ctx) error {
 		if d.PingDB != nil {
@@ -43,6 +49,11 @@ func RegisterRoutes(app *fiber.App, d Deps) {
 		}
 		return response.OK(c, "OK", fiber.Map{"status": "healthy"})
 	})
+
+	if d.WSHub != nil {
+		app.Use("/ws", d.WSHub.UpgradeMiddleware())
+		app.Get("/ws", websocket.New(d.WSHub.HandleConn))
+	}
 
 	v1 := app.Group("/api/v1")
 
@@ -66,4 +77,13 @@ func RegisterRoutes(app *fiber.App, d Deps) {
 
 	exploreSvc := explore.NewService(d.Querier, d.MinIO)
 	explore.RegisterRoutes(v1, explore.NewHandler(exploreSvc), d.JWTMgr)
+
+	reelSvc := reel.NewService(d.Querier, d.TxRunner, d.MinIO)
+	reel.RegisterRoutes(v1, reel.NewHandler(reelSvc, d.Validator), d.JWTMgr)
+
+	chatSvc := chat.NewService(d.Querier, d.TxRunner, d.MinIO, d.Redis, d.WSHub)
+	chat.RegisterRoutes(v1, chat.NewHandler(chatSvc, d.Validator), d.JWTMgr)
+
+	liveSvc := live.NewService(d.Querier, d.TxRunner, d.MinIO, d.JWTMgr, d.WSHub)
+	live.RegisterRoutes(v1, live.NewHandler(liveSvc, d.Validator), d.JWTMgr)
 }

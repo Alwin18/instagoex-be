@@ -14,6 +14,7 @@ import (
 type Querier interface {
 	AdjustCommentLikesCount(ctx context.Context, arg AdjustCommentLikesCountParams) error
 	AdjustPostCounts(ctx context.Context, arg AdjustPostCountsParams) error
+	AdjustReelCounts(ctx context.Context, arg AdjustReelCountsParams) error
 	AdjustUserCounters(ctx context.Context, arg AdjustUserCountersParams) error
 	ArchiveExpiredStories(ctx context.Context) (int64, error)
 	CountPollVotesByOption(ctx context.Context, pollID uuid.UUID) ([]CountPollVotesByOptionRow, error)
@@ -21,10 +22,13 @@ type Querier interface {
 	CreateComment(ctx context.Context, arg CreateCommentParams) (CreateCommentRow, error)
 	CreateEventNotification(ctx context.Context, arg CreateEventNotificationParams) error
 	CreateHighlight(ctx context.Context, arg CreateHighlightParams) (Highlight, error)
+	CreateLiveComment(ctx context.Context, arg CreateLiveCommentParams) (LiveComment, error)
+	CreateLiveStream(ctx context.Context, arg CreateLiveStreamParams) (LiveStream, error)
 	CreateMediaAsset(ctx context.Context, arg CreateMediaAssetParams) (MediaAsset, error)
 	CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error)
 	CreatePost(ctx context.Context, arg CreatePostParams) (CreatePostRow, error)
 	CreatePostMedia(ctx context.Context, arg CreatePostMediaParams) error
+	CreateReel(ctx context.Context, arg CreateReelParams) (CreateReelRow, error)
 	CreateRefreshToken(ctx context.Context, arg CreateRefreshTokenParams) (CreateRefreshTokenRow, error)
 	CreateStory(ctx context.Context, arg CreateStoryParams) (Story, error)
 	CreateStoryPoll(ctx context.Context, arg CreateStoryPollParams) (StoryPoll, error)
@@ -37,22 +41,37 @@ type Querier interface {
 	DeleteExpiredNotes(ctx context.Context) (int64, error)
 	DeleteFollowRequestByIDAndTarget(ctx context.Context, arg DeleteFollowRequestByIDAndTargetParams) (uuid.UUID, error)
 	DeleteFollowRequestByPair(ctx context.Context, arg DeleteFollowRequestByPairParams) (int64, error)
+	DeleteMessageReaction(ctx context.Context, arg DeleteMessageReactionParams) (int64, error)
+	DeleteMyNote(ctx context.Context, userID uuid.UUID) error
 	DeletePostLike(ctx context.Context, arg DeletePostLikeParams) (int64, error)
 	DeletePostRepost(ctx context.Context, arg DeletePostRepostParams) (int64, error)
 	DeletePostSave(ctx context.Context, arg DeletePostSaveParams) (int64, error)
+	DeleteReelLike(ctx context.Context, arg DeleteReelLikeParams) (int64, error)
+	DeleteReelRepost(ctx context.Context, arg DeleteReelRepostParams) (int64, error)
+	DeleteReelSave(ctx context.Context, arg DeleteReelSaveParams) (int64, error)
 	DeleteStalePendingMedia(ctx context.Context) (int64, error)
 	DeleteStaleRefreshTokens(ctx context.Context) (int64, error)
 	DeleteToggleNotification(ctx context.Context, arg DeleteToggleNotificationParams) error
 	DeleteUserBlock(ctx context.Context, arg DeleteUserBlockParams) (int64, error)
 	DeleteUserFollow(ctx context.Context, arg DeleteUserFollowParams) (int64, error)
+	EndLiveStream(ctx context.Context, arg EndLiveStreamParams) (LiveStream, error)
 	GetCommentByID(ctx context.Context, id uuid.UUID) (GetCommentByIDRow, error)
 	GetCommentRepliesBatch(ctx context.Context, arg GetCommentRepliesBatchParams) ([]GetCommentRepliesBatchRow, error)
+	GetConversationMessages(ctx context.Context, arg GetConversationMessagesParams) ([]GetConversationMessagesRow, error)
+	GetConversationParticipantIDs(ctx context.Context, conversationID uuid.UUID) ([]uuid.UUID, error)
+	GetConversationsInbox(ctx context.Context, arg GetConversationsInboxParams) ([]GetConversationsInboxRow, error)
 	GetExplorePosts(ctx context.Context, arg GetExplorePostsParams) ([]GetExplorePostsRow, error)
 	GetFollowRequestsFeed(ctx context.Context, arg GetFollowRequestsFeedParams) ([]GetFollowRequestsFeedRow, error)
+	GetFriendsNotes(ctx context.Context, viewerID uuid.UUID) ([]GetFriendsNotesRow, error)
 	GetHighlightByID(ctx context.Context, id uuid.UUID) (Highlight, error)
 	GetHighlightStories(ctx context.Context, arg GetHighlightStoriesParams) ([]GetHighlightStoriesRow, error)
 	GetHomeFeedPosts(ctx context.Context, arg GetHomeFeedPostsParams) ([]GetHomeFeedPostsRow, error)
+	GetLiveCommentByID(ctx context.Context, id uuid.UUID) (LiveComment, error)
+	GetLiveStreamByID(ctx context.Context, id uuid.UUID) (LiveStream, error)
+	GetLiveStreamDetail(ctx context.Context, id uuid.UUID) (GetLiveStreamDetailRow, error)
 	GetMediaAssetByID(ctx context.Context, id uuid.UUID) (MediaAsset, error)
+	GetMessageByID(ctx context.Context, id uuid.UUID) (Message, error)
+	GetMessageReactionsBatch(ctx context.Context, arg GetMessageReactionsBatchParams) ([]GetMessageReactionsBatchRow, error)
 	GetNotificationsFeed(ctx context.Context, arg GetNotificationsFeedParams) ([]GetNotificationsFeedRow, error)
 	GetOwnedStoryIDs(ctx context.Context, arg GetOwnedStoryIDsParams) ([]uuid.UUID, error)
 	GetPostByID(ctx context.Context, id uuid.UUID) (GetPostByIDRow, error)
@@ -61,6 +80,13 @@ type Querier interface {
 	GetPostDetail(ctx context.Context, arg GetPostDetailParams) (GetPostDetailRow, error)
 	GetPostMediaBatch(ctx context.Context, dollar_1 []uuid.UUID) ([]GetPostMediaBatchRow, error)
 	GetReadyOwnedMediaIDs(ctx context.Context, arg GetReadyOwnedMediaIDsParams) ([]uuid.UUID, error)
+	GetRecentLiveComments(ctx context.Context, arg GetRecentLiveCommentsParams) ([]GetRecentLiveCommentsRow, error)
+	GetReelByID(ctx context.Context, id uuid.UUID) (GetReelByIDRow, error)
+	GetReelCommentsNewest(ctx context.Context, arg GetReelCommentsNewestParams) ([]GetReelCommentsNewestRow, error)
+	GetReelCommentsTop(ctx context.Context, arg GetReelCommentsTopParams) ([]GetReelCommentsTopRow, error)
+	GetReelDetail(ctx context.Context, arg GetReelDetailParams) (GetReelDetailRow, error)
+	GetReelsFeedAll(ctx context.Context, arg GetReelsFeedAllParams) ([]GetReelsFeedAllRow, error)
+	GetReelsFeedFriends(ctx context.Context, arg GetReelsFeedFriendsParams) ([]GetReelsFeedFriendsRow, error)
 	GetRefreshTokenByHashForUpdate(ctx context.Context, tokenHash string) (GetRefreshTokenByHashForUpdateRow, error)
 	GetStoriesFeed(ctx context.Context, viewerID uuid.UUID) ([]GetStoriesFeedRow, error)
 	GetStoryByID(ctx context.Context, id uuid.UUID) (Story, error)
@@ -90,12 +116,17 @@ type Querier interface {
 	InsertPostRepost(ctx context.Context, arg InsertPostRepostParams) (int64, error)
 	InsertPostSave(ctx context.Context, arg InsertPostSaveParams) (int64, error)
 	InsertPostUserTag(ctx context.Context, arg InsertPostUserTagParams) error
+	InsertReelLike(ctx context.Context, arg InsertReelLikeParams) (int64, error)
+	InsertReelRepost(ctx context.Context, arg InsertReelRepostParams) (int64, error)
+	InsertReelSave(ctx context.Context, arg InsertReelSaveParams) (int64, error)
 	InsertUserBlock(ctx context.Context, arg InsertUserBlockParams) (int64, error)
+	IsConversationParticipant(ctx context.Context, arg IsConversationParticipantParams) (bool, error)
 	IsFollowing(ctx context.Context, arg IsFollowingParams) (bool, error)
 	ListBlockedUsers(ctx context.Context, blockerID uuid.UUID) ([]ListBlockedUsersRow, error)
 	ListCloseFriends(ctx context.Context, userID uuid.UUID) ([]ListCloseFriendsRow, error)
 	LockUsersOrdered(ctx context.Context, dollar_1 []uuid.UUID) error
 	MarkAllNotificationsRead(ctx context.Context, recipientID uuid.UUID) error
+	MarkConversationRead(ctx context.Context, arg MarkConversationReadParams) error
 	MarkMediaAssetReady(ctx context.Context, arg MarkMediaAssetReadyParams) (MediaAsset, error)
 	MarkNotificationsReadByIDs(ctx context.Context, arg MarkNotificationsReadByIDsParams) error
 	RevokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error
@@ -105,9 +136,12 @@ type Querier interface {
 	SearchPosts(ctx context.Context, arg SearchPostsParams) ([]SearchPostsRow, error)
 	SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error)
 	SetCommentPinned(ctx context.Context, arg SetCommentPinnedParams) (SetCommentPinnedRow, error)
+	SetLiveCommentPinned(ctx context.Context, arg SetLiveCommentPinnedParams) (LiveComment, error)
 	SetStoryLike(ctx context.Context, arg SetStoryLikeParams) error
 	SoftDeleteCommentTree(ctx context.Context, id uuid.UUID) (int64, error)
 	SoftDeletePost(ctx context.Context, arg SoftDeletePostParams) (SoftDeletePostRow, error)
+	SoftDeleteReel(ctx context.Context, arg SoftDeleteReelParams) (int64, error)
+	UnpinLiveComments(ctx context.Context, liveID uuid.UUID) error
 	UnpinPostComments(ctx context.Context, postID pgtype.UUID) error
 	UnpinReelComments(ctx context.Context, reelID pgtype.UUID) error
 	UpdateConversationLastMessage(ctx context.Context, arg UpdateConversationLastMessageParams) error
@@ -119,6 +153,8 @@ type Querier interface {
 	UpsertConversationParticipant(ctx context.Context, arg UpsertConversationParticipantParams) error
 	UpsertDirectConversation(ctx context.Context, directPairKey *string) (uuid.UUID, error)
 	UpsertFollowRequest(ctx context.Context, arg UpsertFollowRequestParams) (uuid.UUID, error)
+	UpsertMessageReaction(ctx context.Context, arg UpsertMessageReactionParams) error
+	UpsertNote(ctx context.Context, arg UpsertNoteParams) (Note, error)
 	UpsertStoryPollVote(ctx context.Context, arg UpsertStoryPollVoteParams) error
 	UpsertStoryView(ctx context.Context, arg UpsertStoryViewParams) error
 	UpsertToggleNotification(ctx context.Context, arg UpsertToggleNotificationParams) error

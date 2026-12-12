@@ -7,6 +7,8 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
 
 const deleteExpiredNotes = `-- name: DeleteExpiredNotes :execrows
@@ -20,4 +22,44 @@ func (q *Queries) DeleteExpiredNotes(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteMyNote = `-- name: DeleteMyNote :exec
+DELETE FROM notes WHERE user_id = $1
+`
+
+func (q *Queries) DeleteMyNote(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteMyNote, userID)
+	return err
+}
+
+const upsertNote = `-- name: UpsertNote :one
+INSERT INTO notes (user_id, content, music_title, expires_at)
+VALUES ($1, $2, $3, NOW() + INTERVAL '24 hours')
+ON CONFLICT (user_id) DO UPDATE
+SET content = EXCLUDED.content,
+    music_title = EXCLUDED.music_title,
+    expires_at = NOW() + INTERVAL '24 hours',
+    updated_at = NOW()
+RETURNING user_id, content, music_title, expires_at, created_at, updated_at
+`
+
+type UpsertNoteParams struct {
+	UserID     uuid.UUID `db:"user_id" json:"user_id"`
+	Content    string    `db:"content" json:"content"`
+	MusicTitle string    `db:"music_title" json:"music_title"`
+}
+
+func (q *Queries) UpsertNote(ctx context.Context, arg UpsertNoteParams) (Note, error) {
+	row := q.db.QueryRow(ctx, upsertNote, arg.UserID, arg.Content, arg.MusicTitle)
+	var i Note
+	err := row.Scan(
+		&i.UserID,
+		&i.Content,
+		&i.MusicTitle,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
