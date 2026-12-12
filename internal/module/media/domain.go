@@ -8,17 +8,14 @@ import (
 	"github.com/minio/minio-go/v7"
 )
 
-const (
-	MaxImageBytes int64 = 15 * 1024 * 1024
-	MaxVideoBytes int64 = 100 * 1024 * 1024
-	MaxVoiceBytes int64 = 10 * 1024 * 1024
-	PresignTTL          = 10 * time.Minute
-)
-
 type Storage interface {
 	PresignPut(ctx context.Context, objectKey string, ttl time.Duration) (string, error)
 	StatObject(ctx context.Context, objectKey string) (minio.ObjectInfo, error)
 	PublicURL(objectKey string) string
+}
+
+type TranscodeEnqueuer interface {
+	EnqueueMediaTranscode(ctx context.Context, mediaID uuid.UUID) error
 }
 
 type PresignRequest struct {

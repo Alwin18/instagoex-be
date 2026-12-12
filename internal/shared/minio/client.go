@@ -121,3 +121,19 @@ func (c *Client) PublicURL(objectKey string) string {
 	}
 	return c.publicBaseURL + "/" + strings.Join(escaped, "/")
 }
+
+// DownloadFile fetches objectKey from MinIO to a local destination path.
+func (c *Client) DownloadFile(ctx context.Context, objectKey, destPath string) error {
+	if err := c.internal.FGetObject(ctx, c.bucket, objectKey, destPath, minio.GetObjectOptions{}); err != nil {
+		return fmt.Errorf("download object %s: %w", objectKey, err)
+	}
+	return nil
+}
+
+// UploadFile uploads a local file to objectKey in MinIO.
+func (c *Client) UploadFile(ctx context.Context, objectKey, srcPath, contentType string) error {
+	if _, err := c.internal.FPutObject(ctx, c.bucket, objectKey, srcPath, minio.PutObjectOptions{ContentType: contentType}); err != nil {
+		return fmt.Errorf("upload object %s: %w", objectKey, err)
+	}
+	return nil
+}

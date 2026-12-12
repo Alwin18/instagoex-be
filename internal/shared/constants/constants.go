@@ -1,5 +1,7 @@
 package constants
 
+import "time"
+
 type contextKey string
 
 const (
@@ -25,6 +27,14 @@ const (
 const (
 	BioMaxLen  = 150
 	NoteMaxLen = 60
+)
+
+// Media upload size limits and presign URL TTL.
+const (
+	MaxImageBytes int64 = 15 * 1024 * 1024
+	MaxVideoBytes int64 = 100 * 1024 * 1024
+	MaxVoiceBytes int64 = 10 * 1024 * 1024
+	PresignTTL          = 10 * time.Minute
 )
 
 // Argon2id password hashing parameters.
@@ -58,4 +68,24 @@ var reservedUsernames = map[string]struct{}{
 func IsReservedUsername(username string) bool {
 	_, exists := reservedUsernames[username]
 	return exists
+}
+
+var mediaMimeToExt = map[string]string{
+	"image/jpeg":      ".jpg",
+	"image/png":       ".png",
+	"image/webp":      ".webp",
+	"video/mp4":       ".mp4",
+	"video/quicktime": ".mov",
+	"video/webm":      ".webm",
+	"audio/webm":      ".weba",
+	"audio/mp4":       ".m4a",
+	"audio/mpeg":      ".mp3",
+	"audio/ogg":       ".ogg",
+	"audio/wav":       ".wav",
+}
+
+// MediaExtForMIME returns the canonical file extension for a supported upload MIME type.
+func MediaExtForMIME(mime string) (string, bool) {
+	ext, ok := mediaMimeToExt[mime]
+	return ext, ok
 }

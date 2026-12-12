@@ -406,3 +406,203 @@ WHERE fr.target_id = $1
   )
 ORDER BY fr.created_at DESC, fr.id DESC
 LIMIT $2;
+
+-- name: GetStoriesFeed :many
+SELECT
+    u.id AS user_id,
+    u.username,
+    COALESCE(ama.processed_key, ama.raw_key, '')::text AS avatar_key,
+    BOOL_OR(sv.story_id IS NULL) AS has_unseen,
+    BOOL_OR(s.audience = 'close_friends') AS is_close_friend,
+    MAX(s.created_at)::timestamptz AS latest_at
+FROM stories s
+JOIN users u ON u.id = s.author_id
+LEFT JOIN media_assets ama ON ama.id = u.avatar_media_id
+LEFT JOIN story_views sv ON sv.story_id = s.id AND sv.viewer_id = sqlc.arg('viewer_id')::uuid
+WHERE s.archived = FALSE
+  AND s.expires_at > NOW()
+  AND (
+      s.author_id = sqlc.arg('viewer_id')::uuid
+      OR EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = sqlc.arg('viewer_id')::uuid AND uf.following_id = s.author_id)
+  )
+  AND (
+      s.audience = 'all'
+      OR s.author_id = sqlc.arg('viewer_id')::uuid
+      OR EXISTS (SELECT 1 FROM close_friends cf WHERE cf.user_id = s.author_id AND cf.friend_id = sqlc.arg('viewer_id')::uuid)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = sqlc.arg('viewer_id')::uuid AND ub.blocked_id = s.author_id)
+         OR (ub.blocker_id = s.author_id AND ub.blocked_id = sqlc.arg('viewer_id')::uuid)
+  )
+GROUP BY u.id, u.username, ama.processed_key, ama.raw_key
+ORDER BY (u.id = sqlc.arg('viewer_id')::uuid) DESC, BOOL_OR(sv.story_id IS NULL) DESC, MAX(s.created_at) DESC;
+
+-- name: GetUserActiveStories :many
+SELECT
+    s.id, s.author_id, s.music_title, s.audience, s.created_at, s.expires_at,
+    COALESCE(ma.processed_key, ma.raw_key)::text AS media_key,
+    ma.mime_type,
+    COALESCE(sv.liked, FALSE)::boolean AS is_liked,
+    sp.id AS poll_id,
+    sp.question AS poll_question,
+    sp.options AS poll_options
+FROM stories s
+JOIN users u ON u.id = s.author_id
+JOIN media_assets ma ON ma.id = s.media_id
+LEFT JOIN story_views sv ON sv.story_id = s.id AND sv.viewer_id = sqlc.arg('viewer_id')::uuid
+LEFT JOIN story_polls sp ON sp.story_id = s.id
+WHERE u.username = LOWER(sqlc.arg('username')::text)
+  AND s.archived = FALSE
+  AND s.expires_at > NOW()
+  AND (
+      s.audience = 'all'
+      OR s.author_id = sqlc.arg('viewer_id')::uuid
+      OR EXISTS (SELECT 1 FROM close_friends cf WHERE cf.user_id = s.author_id AND cf.friend_id = sqlc.arg('viewer_id')::uuid)
+  )
+ORDER BY s.created_at ASC;
+
+-- name: GetUserHighlights :many
+SELECT
+    h.id, h.title,
+    COALESCE(
+        cma.processed_key, cma.raw_key,
+        (
+            SELECT COALESCE(sma.processed_key, sma.raw_key, '')
+            FROM highlight_stories hs2
+            JOIN stories s2 ON s2.id = hs2.story_id
+            JOIN media_assets sma ON sma.id = s2.media_id
+            WHERE hs2.highlight_id = h.id
+            ORDER BY hs2.sort_order ASC
+            LIMIT 1
+        ),
+        ''
+    )::text AS cover_key,
+    (SELECT COUNT(*)::bigint FROM highlight_stories hs WHERE hs.highlight_id = h.id) AS stories_count
+FROM highlights h
+LEFT JOIN media_assets cma ON cma.id = h.cover_media_id
+WHERE h.user_id = $1
+ORDER BY h.sort_order ASC, h.created_at DESC;
+
+-- name: GetHighlightStories :many
+SELECT
+    s.id, s.author_id, s.music_title, s.audience, s.created_at, s.expires_at,
+    COALESCE(ma.processed_key, ma.raw_key)::text AS media_key,
+    ma.mime_type,
+    COALESCE(sv.liked, FALSE)::boolean AS is_liked,
+    sp.id AS poll_id,
+    sp.question AS poll_question,
+    sp.options AS poll_options
+FROM highlight_stories hs
+JOIN stories s ON s.id = hs.story_id
+JOIN media_assets ma ON ma.id = s.media_id
+LEFT JOIN story_views sv ON sv.story_id = s.id AND sv.viewer_id = sqlc.arg('viewer_id')::uuid
+LEFT JOIN story_polls sp ON sp.story_id = s.id
+WHERE hs.highlight_id = sqlc.arg('highlight_id')::uuid
+  AND (
+      s.audience = 'all'
+      OR s.author_id = sqlc.arg('viewer_id')::uuid
+      OR EXISTS (SELECT 1 FROM close_friends cf WHERE cf.user_id = s.author_id AND cf.friend_id = sqlc.arg('viewer_id')::uuid)
+  )
+ORDER BY hs.sort_order ASC, s.created_at ASC;
+
+-- name: GetExplorePosts :many
+SELECT
+    p.id, p.created_at,
+    COALESCE(thumb.media_key, '')::text AS thumbnail_key,
+    COALESCE(thumb.media_count, 0)::bigint AS media_count
+FROM posts p
+JOIN users u ON u.id = p.author_id
+LEFT JOIN LATERAL (
+    SELECT
+        COALESCE(ma.processed_key, ma.raw_key) AS media_key,
+        (SELECT COUNT(*) FROM post_media pm2 WHERE pm2.post_id = p.id) AS media_count
+    FROM post_media pm
+    JOIN media_assets ma ON ma.id = pm.media_id
+    WHERE pm.post_id = p.id
+    ORDER BY pm.sort_order ASC
+    LIMIT 1
+) thumb ON TRUE
+WHERE p.deleted_at IS NULL
+  AND p.status = 'published'
+  AND p.audience = 'all'
+  AND (
+      u.is_private = FALSE
+      OR p.author_id = sqlc.arg('viewer_id')::uuid
+      OR EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = sqlc.arg('viewer_id')::uuid AND uf.following_id = p.author_id)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = sqlc.arg('viewer_id')::uuid AND ub.blocked_id = p.author_id)
+         OR (ub.blocker_id = p.author_id AND ub.blocked_id = sqlc.arg('viewer_id')::uuid)
+  )
+  AND (sqlc.narg('category')::explore_category IS NULL OR p.category = sqlc.narg('category')::explore_category)
+  AND (
+      sqlc.narg('cursor_time')::timestamptz IS NULL
+      OR sqlc.narg('cursor_id')::uuid IS NULL
+      OR (p.created_at, p.id) < (sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid)
+  )
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT $1;
+
+-- name: SearchUsers :many
+SELECT
+    u.id, u.username, u.full_name,
+    COALESCE(ma.processed_key, ma.raw_key, '')::text AS avatar_key,
+    EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = sqlc.arg('viewer_id')::uuid AND uf.following_id = u.id) AS is_following
+FROM users u
+LEFT JOIN media_assets ma ON ma.id = u.avatar_media_id
+WHERE (
+    u.username ILIKE '%' || sqlc.arg('q')::text || '%'
+    OR u.full_name ILIKE '%' || sqlc.arg('q')::text || '%'
+)
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = sqlc.arg('viewer_id')::uuid AND ub.blocked_id = u.id)
+         OR (ub.blocker_id = u.id AND ub.blocked_id = sqlc.arg('viewer_id')::uuid)
+  )
+ORDER BY (u.username LIKE LOWER(sqlc.arg('q')::text) || '%') DESC, u.followers_count DESC, u.id ASC
+LIMIT $1;
+
+-- name: SearchPosts :many
+SELECT
+    p.id, p.created_at,
+    COALESCE(thumb.media_key, '')::text AS thumbnail_key,
+    COALESCE(thumb.media_count, 0)::bigint AS media_count
+FROM posts p
+JOIN users u ON u.id = p.author_id
+LEFT JOIN LATERAL (
+    SELECT
+        COALESCE(ma.processed_key, ma.raw_key) AS media_key,
+        (SELECT COUNT(*) FROM post_media pm2 WHERE pm2.post_id = p.id) AS media_count
+    FROM post_media pm
+    JOIN media_assets ma ON ma.id = pm.media_id
+    WHERE pm.post_id = p.id
+    ORDER BY pm.sort_order ASC
+    LIMIT 1
+) thumb ON TRUE
+WHERE p.deleted_at IS NULL
+  AND p.status = 'published'
+  AND p.audience = 'all'
+  AND (
+      u.is_private = FALSE
+      OR p.author_id = sqlc.arg('viewer_id')::uuid
+      OR EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = sqlc.arg('viewer_id')::uuid AND uf.following_id = p.author_id)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = sqlc.arg('viewer_id')::uuid AND ub.blocked_id = p.author_id)
+         OR (ub.blocker_id = p.author_id AND ub.blocked_id = sqlc.arg('viewer_id')::uuid)
+  )
+  AND (
+      p.caption ILIKE '%' || sqlc.arg('q')::text || '%'
+      OR p.location ILIKE '%' || sqlc.arg('q')::text || '%'
+      OR LOWER(sqlc.arg('q')::text) = ANY(p.hashtags)
+  )
+  AND (
+      sqlc.narg('cursor_time')::timestamptz IS NULL
+      OR sqlc.narg('cursor_id')::uuid IS NULL
+      OR (p.created_at, p.id) < (sqlc.narg('cursor_time')::timestamptz, sqlc.narg('cursor_id')::uuid)
+  )
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT $1;

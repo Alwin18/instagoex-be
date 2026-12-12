@@ -58,7 +58,7 @@ func (q *stubMediaQuerier) MarkMediaAssetReady(_ context.Context, arg sqlc.MarkM
 
 func TestPresignValidationAndKeyGeneration(t *testing.T) {
 	q := &stubMediaQuerier{}
-	svc := NewService(q, &stubStorage{})
+	svc := NewService(q, &stubStorage{}, nil)
 	uid := uuid.New()
 
 	// Reject video MIME for avatar
@@ -70,7 +70,7 @@ func TestPresignValidationAndKeyGeneration(t *testing.T) {
 
 	// Reject oversized image
 	if _, err := svc.Presign(context.Background(), uid, PresignRequest{
-		Kind: "post_image", MimeType: "image/jpeg", SizeBytes: MaxImageBytes + 1,
+		Kind: "post_image", MimeType: "image/jpeg", SizeBytes: constants.MaxImageBytes + 1,
 	}); err == nil {
 		t.Fatal("expected size limit error")
 	}
@@ -93,7 +93,7 @@ func TestCompleteOwnershipAndStat(t *testing.T) {
 	q := &stubMediaQuerier{
 		asset: sqlc.MediaAsset{ID: mediaID, OwnerID: owner, RawKey: "raw/post_image/a/b.jpg"},
 	}
-	svc := NewService(q, &stubStorage{statSize: 4096})
+	svc := NewService(q, &stubStorage{statSize: 4096}, nil)
 
 	if _, err := svc.Complete(context.Background(), other, mediaID); err == nil || err.Error() == "" {
 		t.Fatal("expected forbidden error for non-owner")

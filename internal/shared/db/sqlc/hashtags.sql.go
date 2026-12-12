@@ -32,3 +32,36 @@ func (q *Queries) IncrementHashtags(ctx context.Context, dollar_1 []string) erro
 	_, err := q.db.Exec(ctx, incrementHashtags, dollar_1)
 	return err
 }
+
+const searchHashtags = `-- name: SearchHashtags :many
+SELECT tag, posts_count
+FROM hashtags
+WHERE tag ILIKE '%' || LOWER($2::text) || '%'
+ORDER BY (tag LIKE LOWER($2::text) || '%') DESC, posts_count DESC, tag ASC
+LIMIT $1
+`
+
+type SearchHashtagsParams struct {
+	Limit int32  `db:"limit" json:"limit"`
+	Q     string `db:"q" json:"q"`
+}
+
+func (q *Queries) SearchHashtags(ctx context.Context, arg SearchHashtagsParams) ([]Hashtag, error) {
+	rows, err := q.db.Query(ctx, searchHashtags, arg.Limit, arg.Q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Hashtag{}
+	for rows.Next() {
+		var i Hashtag
+		if err := rows.Scan(&i.Tag, &i.PostsCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

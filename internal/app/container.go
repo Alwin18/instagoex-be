@@ -15,6 +15,7 @@ import (
 	minioutil "insta-go/internal/shared/minio"
 	redisutil "insta-go/internal/shared/redis"
 	"insta-go/internal/shared/validator"
+	"insta-go/internal/worker"
 )
 
 // Container holds shared infrastructure clients and singletons for the API lifecycle.
@@ -26,6 +27,7 @@ type Container struct {
 	Querier   *sqlc.Queries
 	Redis     *redis.Client
 	MinIO     *minioutil.Client
+	Enqueuer  *worker.Enqueuer
 	JWTMgr    *jwtutil.Manager
 	Validator *validator.Validator
 }
@@ -74,6 +76,7 @@ func NewContainer(ctx context.Context, cfg *config.Config) (*Container, error) {
 		Querier:   sqlc.New(pool),
 		Redis:     rdb,
 		MinIO:     minioClient,
+		Enqueuer:  worker.NewEnqueuer(cfg.RedisAddr()),
 		JWTMgr:    jwtutil.NewManager(cfg.JWTSecret, cfg.JWTAccessTokenTTL, cfg.JWTRefreshTokenTTL),
 		Validator: val,
 	}, nil
@@ -81,6 +84,9 @@ func NewContainer(ctx context.Context, cfg *config.Config) (*Container, error) {
 
 // Close releases all pooled resources during shutdown.
 func (c *Container) Close() {
+	if c.Enqueuer != nil {
+		_ = c.Enqueuer.Close()
+	}
 	if c.Redis != nil {
 		_ = c.Redis.Close()
 	}

@@ -52,6 +52,7 @@ func New(c *Container) *App {
 		JWTMgr:    c.JWTMgr,
 		Redis:     c.Redis,
 		MinIO:     c.MinIO,
+		Enqueuer:  c.Enqueuer,
 		Validator: c.Validator,
 		Logger:    c.Logger,
 		PingDB: func(ctx *fiber.Ctx) error {

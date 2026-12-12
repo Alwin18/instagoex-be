@@ -14,27 +14,14 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var mimeToExt = map[string]string{
-	"image/jpeg":      ".jpg",
-	"image/png":       ".png",
-	"image/webp":      ".webp",
-	"video/mp4":       ".mp4",
-	"video/quicktime": ".mov",
-	"video/webm":      ".webm",
-	"audio/webm":      ".weba",
-	"audio/mp4":       ".m4a",
-	"audio/mpeg":      ".mp3",
-	"audio/ogg":       ".ogg",
-	"audio/wav":       ".wav",
-}
-
 type Service struct {
-	q       sqlc.Querier
-	storage Storage
+	q        sqlc.Querier
+	storage  Storage
+	enqueuer TranscodeEnqueuer
 }
 
-func NewService(q sqlc.Querier, storage Storage) *Service {
-	return &Service{q: q, storage: storage}
+func NewService(q sqlc.Querier, storage Storage, enqueuer TranscodeEnqueuer) *Service {
+	return &Service{q: q, storage: storage, enqueuer: enqueuer}
 }
 
 func (s *Service) Presign(ctx context.Context, ownerID uuid.UUID, req PresignRequest) (*PresignResponse, error) {
@@ -61,7 +48,7 @@ func (s *Service) Presign(ctx context.Context, ownerID uuid.UUID, req PresignReq
 		return nil, apperr.Internal(fmt.Errorf("create media asset: %w", err))
 	}
 
-	uploadURL, err := s.storage.PresignPut(ctx, rawKey, PresignTTL)
+	uploadURL, err := s.storage.PresignPut(ctx, rawKey, constants.PresignTTL)
 	if err != nil {
 		return nil, apperr.Internal(err)
 	}
@@ -73,7 +60,7 @@ func (s *Service) Presign(ctx context.Context, ownerID uuid.UUID, req PresignReq
 		Headers: map[string]string{
 			"Content-Type": mime,
 		},
-		ExpiresInSeconds: int64(PresignTTL.Seconds()),
+		ExpiresInSeconds: int64(constants.PresignTTL.Seconds()),
 	}, nil
 }
 
@@ -109,6 +96,10 @@ func (s *Service) Complete(ctx context.Context, ownerID, mediaID uuid.UUID) (*Co
 	if err != nil {
 		return nil, apperr.Internal(fmt.Errorf("mark media ready: %w", err))
 	}
+	if s.enqueuer != nil {
+		// Best-effort async post-processing; upload is already usable synchronously.
+		_ = s.enqueuer.EnqueueMediaTranscode(ctx, updated.ID)
+	}
 
 	key := updated.RawKey
 	if updated.ProcessedKey != nil && *updated.ProcessedKey != "" {
@@ -123,7 +114,7 @@ func (s *Service) Complete(ctx context.Context, ownerID, mediaID uuid.UUID) (*Co
 }
 
 func validateKindAndMime(kind sqlc.MediaKind, mime string, size int64) (string, error) {
-	ext, known := mimeToExt[mime]
+	ext, known := constants.MediaExtForMIME(mime)
 	if !known {
 		return "", apperr.Validation("Tipe MIME media tidak didukung", map[string][]string{
 			"mime_type": {"Format media tidak didukung"},
@@ -140,26 +131,26 @@ func validateKindAndMime(kind sqlc.MediaKind, mime string, size int64) (string, 
 		if !isImage {
 			return "", apperr.Validation("Hanya file gambar yang diizinkan untuk jenis ini", nil)
 		}
-		maxSize = MaxImageBytes
+		maxSize = constants.MaxImageBytes
 	case sqlc.MediaKindStoryMedia, sqlc.MediaKindChatMedia:
 		if !isImage && !isVideo {
 			return "", apperr.Validation("Hanya gambar atau video yang diizinkan", nil)
 		}
 		if isImage {
-			maxSize = MaxImageBytes
+			maxSize = constants.MaxImageBytes
 		} else {
-			maxSize = MaxVideoBytes
+			maxSize = constants.MaxVideoBytes
 		}
 	case sqlc.MediaKindReelVideo:
 		if !isVideo {
 			return "", apperr.Validation("Reels hanya menerima format video", nil)
 		}
-		maxSize = MaxVideoBytes
+		maxSize = constants.MaxVideoBytes
 	case sqlc.MediaKindVoiceNote:
 		if !isAudio {
 			return "", apperr.Validation("Pesan suara hanya menerima format audio", nil)
 		}
-		maxSize = MaxVoiceBytes
+		maxSize = constants.MaxVoiceBytes
 	default:
 		return "", apperr.Validation("Jenis media tidak valid", nil)
 	}

@@ -61,6 +61,19 @@ func (q *Queries) CreateMediaAsset(ctx context.Context, arg CreateMediaAssetPara
 	return i, err
 }
 
+const deleteStalePendingMedia = `-- name: DeleteStalePendingMedia :execrows
+DELETE FROM media_assets
+WHERE status = 'pending' AND created_at < NOW() - INTERVAL '1 hour'
+`
+
+func (q *Queries) DeleteStalePendingMedia(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStalePendingMedia)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getMediaAssetByID = `-- name: GetMediaAssetByID :one
 SELECT id, owner_id, kind, mime_type, raw_key, processed_key, poster_key, width, height, duration_ms, size_bytes, status, created_at, updated_at
 FROM media_assets
@@ -162,4 +175,24 @@ func (q *Queries) MarkMediaAssetReady(ctx context.Context, arg MarkMediaAssetRea
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const updateMediaProcessed = `-- name: UpdateMediaProcessed :exec
+UPDATE media_assets
+SET processed_key = $2,
+    poster_key = $3,
+    status = 'ready',
+    updated_at = NOW()
+WHERE id = $1
+`
+
+type UpdateMediaProcessedParams struct {
+	ID           uuid.UUID `db:"id" json:"id"`
+	ProcessedKey *string   `db:"processed_key" json:"processed_key"`
+	PosterKey    *string   `db:"poster_key" json:"poster_key"`
+}
+
+func (q *Queries) UpdateMediaProcessed(ctx context.Context, arg UpdateMediaProcessedParams) error {
+	_, err := q.db.Exec(ctx, updateMediaProcessed, arg.ID, arg.ProcessedKey, arg.PosterKey)
+	return err
 }

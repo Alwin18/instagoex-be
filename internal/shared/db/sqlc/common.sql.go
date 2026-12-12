@@ -80,6 +80,92 @@ func (q *Queries) GetCommentRepliesBatch(ctx context.Context, arg GetCommentRepl
 	return items, nil
 }
 
+const getExplorePosts = `-- name: GetExplorePosts :many
+SELECT
+    p.id, p.created_at,
+    COALESCE(thumb.media_key, '')::text AS thumbnail_key,
+    COALESCE(thumb.media_count, 0)::bigint AS media_count
+FROM posts p
+JOIN users u ON u.id = p.author_id
+LEFT JOIN LATERAL (
+    SELECT
+        COALESCE(ma.processed_key, ma.raw_key) AS media_key,
+        (SELECT COUNT(*) FROM post_media pm2 WHERE pm2.post_id = p.id) AS media_count
+    FROM post_media pm
+    JOIN media_assets ma ON ma.id = pm.media_id
+    WHERE pm.post_id = p.id
+    ORDER BY pm.sort_order ASC
+    LIMIT 1
+) thumb ON TRUE
+WHERE p.deleted_at IS NULL
+  AND p.status = 'published'
+  AND p.audience = 'all'
+  AND (
+      u.is_private = FALSE
+      OR p.author_id = $2::uuid
+      OR EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = $2::uuid AND uf.following_id = p.author_id)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = $2::uuid AND ub.blocked_id = p.author_id)
+         OR (ub.blocker_id = p.author_id AND ub.blocked_id = $2::uuid)
+  )
+  AND ($3::explore_category IS NULL OR p.category = $3::explore_category)
+  AND (
+      $4::timestamptz IS NULL
+      OR $5::uuid IS NULL
+      OR (p.created_at, p.id) < ($4::timestamptz, $5::uuid)
+  )
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT $1
+`
+
+type GetExplorePostsParams struct {
+	Limit      int32              `db:"limit" json:"limit"`
+	ViewerID   uuid.UUID          `db:"viewer_id" json:"viewer_id"`
+	Category   *ExploreCategory   `db:"category" json:"category"`
+	CursorTime pgtype.Timestamptz `db:"cursor_time" json:"cursor_time"`
+	CursorID   pgtype.UUID        `db:"cursor_id" json:"cursor_id"`
+}
+
+type GetExplorePostsRow struct {
+	ID           uuid.UUID `db:"id" json:"id"`
+	CreatedAt    time.Time `db:"created_at" json:"created_at"`
+	ThumbnailKey string    `db:"thumbnail_key" json:"thumbnail_key"`
+	MediaCount   int64     `db:"media_count" json:"media_count"`
+}
+
+func (q *Queries) GetExplorePosts(ctx context.Context, arg GetExplorePostsParams) ([]GetExplorePostsRow, error) {
+	rows, err := q.db.Query(ctx, getExplorePosts,
+		arg.Limit,
+		arg.ViewerID,
+		arg.Category,
+		arg.CursorTime,
+		arg.CursorID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetExplorePostsRow{}
+	for rows.Next() {
+		var i GetExplorePostsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.ThumbnailKey,
+			&i.MediaCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getFollowRequestsFeed = `-- name: GetFollowRequestsFeed :many
 SELECT
     fr.id AS request_id, fr.created_at,
@@ -135,6 +221,82 @@ func (q *Queries) GetFollowRequestsFeed(ctx context.Context, arg GetFollowReques
 			&i.Username,
 			&i.FullName,
 			&i.AvatarKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getHighlightStories = `-- name: GetHighlightStories :many
+SELECT
+    s.id, s.author_id, s.music_title, s.audience, s.created_at, s.expires_at,
+    COALESCE(ma.processed_key, ma.raw_key)::text AS media_key,
+    ma.mime_type,
+    COALESCE(sv.liked, FALSE)::boolean AS is_liked,
+    sp.id AS poll_id,
+    sp.question AS poll_question,
+    sp.options AS poll_options
+FROM highlight_stories hs
+JOIN stories s ON s.id = hs.story_id
+JOIN media_assets ma ON ma.id = s.media_id
+LEFT JOIN story_views sv ON sv.story_id = s.id AND sv.viewer_id = $1::uuid
+LEFT JOIN story_polls sp ON sp.story_id = s.id
+WHERE hs.highlight_id = $2::uuid
+  AND (
+      s.audience = 'all'
+      OR s.author_id = $1::uuid
+      OR EXISTS (SELECT 1 FROM close_friends cf WHERE cf.user_id = s.author_id AND cf.friend_id = $1::uuid)
+  )
+ORDER BY hs.sort_order ASC, s.created_at ASC
+`
+
+type GetHighlightStoriesParams struct {
+	ViewerID    uuid.UUID `db:"viewer_id" json:"viewer_id"`
+	HighlightID uuid.UUID `db:"highlight_id" json:"highlight_id"`
+}
+
+type GetHighlightStoriesRow struct {
+	ID           uuid.UUID       `db:"id" json:"id"`
+	AuthorID     uuid.UUID       `db:"author_id" json:"author_id"`
+	MusicTitle   string          `db:"music_title" json:"music_title"`
+	Audience     ContentAudience `db:"audience" json:"audience"`
+	CreatedAt    time.Time       `db:"created_at" json:"created_at"`
+	ExpiresAt    time.Time       `db:"expires_at" json:"expires_at"`
+	MediaKey     string          `db:"media_key" json:"media_key"`
+	MimeType     string          `db:"mime_type" json:"mime_type"`
+	IsLiked      bool            `db:"is_liked" json:"is_liked"`
+	PollID       pgtype.UUID     `db:"poll_id" json:"poll_id"`
+	PollQuestion *string         `db:"poll_question" json:"poll_question"`
+	PollOptions  []byte          `db:"poll_options" json:"poll_options"`
+}
+
+func (q *Queries) GetHighlightStories(ctx context.Context, arg GetHighlightStoriesParams) ([]GetHighlightStoriesRow, error) {
+	rows, err := q.db.Query(ctx, getHighlightStories, arg.ViewerID, arg.HighlightID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetHighlightStoriesRow{}
+	for rows.Next() {
+		var i GetHighlightStoriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorID,
+			&i.MusicTitle,
+			&i.Audience,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.MediaKey,
+			&i.MimeType,
+			&i.IsLiked,
+			&i.PollID,
+			&i.PollQuestion,
+			&i.PollOptions,
 		); err != nil {
 			return nil, err
 		}
@@ -693,6 +855,74 @@ func (q *Queries) GetPostMediaBatch(ctx context.Context, dollar_1 []uuid.UUID) (
 	return items, nil
 }
 
+const getStoriesFeed = `-- name: GetStoriesFeed :many
+SELECT
+    u.id AS user_id,
+    u.username,
+    COALESCE(ama.processed_key, ama.raw_key, '')::text AS avatar_key,
+    BOOL_OR(sv.story_id IS NULL) AS has_unseen,
+    BOOL_OR(s.audience = 'close_friends') AS is_close_friend,
+    MAX(s.created_at)::timestamptz AS latest_at
+FROM stories s
+JOIN users u ON u.id = s.author_id
+LEFT JOIN media_assets ama ON ama.id = u.avatar_media_id
+LEFT JOIN story_views sv ON sv.story_id = s.id AND sv.viewer_id = $1::uuid
+WHERE s.archived = FALSE
+  AND s.expires_at > NOW()
+  AND (
+      s.author_id = $1::uuid
+      OR EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = $1::uuid AND uf.following_id = s.author_id)
+  )
+  AND (
+      s.audience = 'all'
+      OR s.author_id = $1::uuid
+      OR EXISTS (SELECT 1 FROM close_friends cf WHERE cf.user_id = s.author_id AND cf.friend_id = $1::uuid)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = $1::uuid AND ub.blocked_id = s.author_id)
+         OR (ub.blocker_id = s.author_id AND ub.blocked_id = $1::uuid)
+  )
+GROUP BY u.id, u.username, ama.processed_key, ama.raw_key
+ORDER BY (u.id = $1::uuid) DESC, BOOL_OR(sv.story_id IS NULL) DESC, MAX(s.created_at) DESC
+`
+
+type GetStoriesFeedRow struct {
+	UserID        uuid.UUID `db:"user_id" json:"user_id"`
+	Username      string    `db:"username" json:"username"`
+	AvatarKey     string    `db:"avatar_key" json:"avatar_key"`
+	HasUnseen     bool      `db:"has_unseen" json:"has_unseen"`
+	IsCloseFriend bool      `db:"is_close_friend" json:"is_close_friend"`
+	LatestAt      time.Time `db:"latest_at" json:"latest_at"`
+}
+
+func (q *Queries) GetStoriesFeed(ctx context.Context, viewerID uuid.UUID) ([]GetStoriesFeedRow, error) {
+	rows, err := q.db.Query(ctx, getStoriesFeed, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetStoriesFeedRow{}
+	for rows.Next() {
+		var i GetStoriesFeedRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Username,
+			&i.AvatarKey,
+			&i.HasUnseen,
+			&i.IsCloseFriend,
+			&i.LatestAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getTopCommentsBatch = `-- name: GetTopCommentsBatch :many
 SELECT DISTINCT ON (c.post_id)
     c.post_id, u.username, c.content
@@ -720,6 +950,84 @@ func (q *Queries) GetTopCommentsBatch(ctx context.Context, dollar_1 []uuid.UUID)
 	for rows.Next() {
 		var i GetTopCommentsBatchRow
 		if err := rows.Scan(&i.PostID, &i.Username, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getUserActiveStories = `-- name: GetUserActiveStories :many
+SELECT
+    s.id, s.author_id, s.music_title, s.audience, s.created_at, s.expires_at,
+    COALESCE(ma.processed_key, ma.raw_key)::text AS media_key,
+    ma.mime_type,
+    COALESCE(sv.liked, FALSE)::boolean AS is_liked,
+    sp.id AS poll_id,
+    sp.question AS poll_question,
+    sp.options AS poll_options
+FROM stories s
+JOIN users u ON u.id = s.author_id
+JOIN media_assets ma ON ma.id = s.media_id
+LEFT JOIN story_views sv ON sv.story_id = s.id AND sv.viewer_id = $1::uuid
+LEFT JOIN story_polls sp ON sp.story_id = s.id
+WHERE u.username = LOWER($2::text)
+  AND s.archived = FALSE
+  AND s.expires_at > NOW()
+  AND (
+      s.audience = 'all'
+      OR s.author_id = $1::uuid
+      OR EXISTS (SELECT 1 FROM close_friends cf WHERE cf.user_id = s.author_id AND cf.friend_id = $1::uuid)
+  )
+ORDER BY s.created_at ASC
+`
+
+type GetUserActiveStoriesParams struct {
+	ViewerID uuid.UUID `db:"viewer_id" json:"viewer_id"`
+	Username string    `db:"username" json:"username"`
+}
+
+type GetUserActiveStoriesRow struct {
+	ID           uuid.UUID       `db:"id" json:"id"`
+	AuthorID     uuid.UUID       `db:"author_id" json:"author_id"`
+	MusicTitle   string          `db:"music_title" json:"music_title"`
+	Audience     ContentAudience `db:"audience" json:"audience"`
+	CreatedAt    time.Time       `db:"created_at" json:"created_at"`
+	ExpiresAt    time.Time       `db:"expires_at" json:"expires_at"`
+	MediaKey     string          `db:"media_key" json:"media_key"`
+	MimeType     string          `db:"mime_type" json:"mime_type"`
+	IsLiked      bool            `db:"is_liked" json:"is_liked"`
+	PollID       pgtype.UUID     `db:"poll_id" json:"poll_id"`
+	PollQuestion *string         `db:"poll_question" json:"poll_question"`
+	PollOptions  []byte          `db:"poll_options" json:"poll_options"`
+}
+
+func (q *Queries) GetUserActiveStories(ctx context.Context, arg GetUserActiveStoriesParams) ([]GetUserActiveStoriesRow, error) {
+	rows, err := q.db.Query(ctx, getUserActiveStories, arg.ViewerID, arg.Username)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetUserActiveStoriesRow{}
+	for rows.Next() {
+		var i GetUserActiveStoriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorID,
+			&i.MusicTitle,
+			&i.Audience,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.MediaKey,
+			&i.MimeType,
+			&i.IsLiked,
+			&i.PollID,
+			&i.PollQuestion,
+			&i.PollOptions,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -803,6 +1111,61 @@ func (q *Queries) GetUserGridPosts(ctx context.Context, arg GetUserGridPostsPara
 			&i.CreatedAt,
 			&i.ThumbnailKey,
 			&i.MediaCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getUserHighlights = `-- name: GetUserHighlights :many
+SELECT
+    h.id, h.title,
+    COALESCE(
+        cma.processed_key, cma.raw_key,
+        (
+            SELECT COALESCE(sma.processed_key, sma.raw_key, '')
+            FROM highlight_stories hs2
+            JOIN stories s2 ON s2.id = hs2.story_id
+            JOIN media_assets sma ON sma.id = s2.media_id
+            WHERE hs2.highlight_id = h.id
+            ORDER BY hs2.sort_order ASC
+            LIMIT 1
+        ),
+        ''
+    )::text AS cover_key,
+    (SELECT COUNT(*)::bigint FROM highlight_stories hs WHERE hs.highlight_id = h.id) AS stories_count
+FROM highlights h
+LEFT JOIN media_assets cma ON cma.id = h.cover_media_id
+WHERE h.user_id = $1
+ORDER BY h.sort_order ASC, h.created_at DESC
+`
+
+type GetUserHighlightsRow struct {
+	ID           uuid.UUID `db:"id" json:"id"`
+	Title        string    `db:"title" json:"title"`
+	CoverKey     string    `db:"cover_key" json:"cover_key"`
+	StoriesCount int64     `db:"stories_count" json:"stories_count"`
+}
+
+func (q *Queries) GetUserHighlights(ctx context.Context, userID uuid.UUID) ([]GetUserHighlightsRow, error) {
+	rows, err := q.db.Query(ctx, getUserHighlights, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetUserHighlightsRow{}
+	for rows.Next() {
+		var i GetUserHighlightsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.CoverKey,
+			&i.StoriesCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1284,6 +1647,156 @@ func (q *Queries) ListCloseFriends(ctx context.Context, userID uuid.UUID) ([]Lis
 			&i.Username,
 			&i.FullName,
 			&i.AvatarKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchPosts = `-- name: SearchPosts :many
+SELECT
+    p.id, p.created_at,
+    COALESCE(thumb.media_key, '')::text AS thumbnail_key,
+    COALESCE(thumb.media_count, 0)::bigint AS media_count
+FROM posts p
+JOIN users u ON u.id = p.author_id
+LEFT JOIN LATERAL (
+    SELECT
+        COALESCE(ma.processed_key, ma.raw_key) AS media_key,
+        (SELECT COUNT(*) FROM post_media pm2 WHERE pm2.post_id = p.id) AS media_count
+    FROM post_media pm
+    JOIN media_assets ma ON ma.id = pm.media_id
+    WHERE pm.post_id = p.id
+    ORDER BY pm.sort_order ASC
+    LIMIT 1
+) thumb ON TRUE
+WHERE p.deleted_at IS NULL
+  AND p.status = 'published'
+  AND p.audience = 'all'
+  AND (
+      u.is_private = FALSE
+      OR p.author_id = $2::uuid
+      OR EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = $2::uuid AND uf.following_id = p.author_id)
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = $2::uuid AND ub.blocked_id = p.author_id)
+         OR (ub.blocker_id = p.author_id AND ub.blocked_id = $2::uuid)
+  )
+  AND (
+      p.caption ILIKE '%' || $3::text || '%'
+      OR p.location ILIKE '%' || $3::text || '%'
+      OR LOWER($3::text) = ANY(p.hashtags)
+  )
+  AND (
+      $4::timestamptz IS NULL
+      OR $5::uuid IS NULL
+      OR (p.created_at, p.id) < ($4::timestamptz, $5::uuid)
+  )
+ORDER BY p.created_at DESC, p.id DESC
+LIMIT $1
+`
+
+type SearchPostsParams struct {
+	Limit      int32              `db:"limit" json:"limit"`
+	ViewerID   uuid.UUID          `db:"viewer_id" json:"viewer_id"`
+	Q          string             `db:"q" json:"q"`
+	CursorTime pgtype.Timestamptz `db:"cursor_time" json:"cursor_time"`
+	CursorID   pgtype.UUID        `db:"cursor_id" json:"cursor_id"`
+}
+
+type SearchPostsRow struct {
+	ID           uuid.UUID `db:"id" json:"id"`
+	CreatedAt    time.Time `db:"created_at" json:"created_at"`
+	ThumbnailKey string    `db:"thumbnail_key" json:"thumbnail_key"`
+	MediaCount   int64     `db:"media_count" json:"media_count"`
+}
+
+func (q *Queries) SearchPosts(ctx context.Context, arg SearchPostsParams) ([]SearchPostsRow, error) {
+	rows, err := q.db.Query(ctx, searchPosts,
+		arg.Limit,
+		arg.ViewerID,
+		arg.Q,
+		arg.CursorTime,
+		arg.CursorID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchPostsRow{}
+	for rows.Next() {
+		var i SearchPostsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.ThumbnailKey,
+			&i.MediaCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchUsers = `-- name: SearchUsers :many
+SELECT
+    u.id, u.username, u.full_name,
+    COALESCE(ma.processed_key, ma.raw_key, '')::text AS avatar_key,
+    EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = $2::uuid AND uf.following_id = u.id) AS is_following
+FROM users u
+LEFT JOIN media_assets ma ON ma.id = u.avatar_media_id
+WHERE (
+    u.username ILIKE '%' || $3::text || '%'
+    OR u.full_name ILIKE '%' || $3::text || '%'
+)
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks ub
+      WHERE (ub.blocker_id = $2::uuid AND ub.blocked_id = u.id)
+         OR (ub.blocker_id = u.id AND ub.blocked_id = $2::uuid)
+  )
+ORDER BY (u.username LIKE LOWER($3::text) || '%') DESC, u.followers_count DESC, u.id ASC
+LIMIT $1
+`
+
+type SearchUsersParams struct {
+	Limit    int32     `db:"limit" json:"limit"`
+	ViewerID uuid.UUID `db:"viewer_id" json:"viewer_id"`
+	Q        string    `db:"q" json:"q"`
+}
+
+type SearchUsersRow struct {
+	ID          uuid.UUID `db:"id" json:"id"`
+	Username    string    `db:"username" json:"username"`
+	FullName    string    `db:"full_name" json:"full_name"`
+	AvatarKey   string    `db:"avatar_key" json:"avatar_key"`
+	IsFollowing bool      `db:"is_following" json:"is_following"`
+}
+
+func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error) {
+	rows, err := q.db.Query(ctx, searchUsers, arg.Limit, arg.ViewerID, arg.Q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchUsersRow{}
+	for rows.Next() {
+		var i SearchUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.FullName,
+			&i.AvatarKey,
+			&i.IsFollowing,
 		); err != nil {
 			return nil, err
 		}
