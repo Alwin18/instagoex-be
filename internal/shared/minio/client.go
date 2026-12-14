@@ -76,15 +76,13 @@ func (c *Client) ensureBucket(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("check minio bucket %s: %w", c.bucket, err)
 	}
-	if exists {
-		return nil
+	if !exists {
+		if err := c.internal.MakeBucket(ctx, c.bucket, minio.MakeBucketOptions{}); err != nil {
+			return fmt.Errorf("create minio bucket %s: %w", c.bucket, err)
+		}
 	}
 
-	if err := c.internal.MakeBucket(ctx, c.bucket, minio.MakeBucketOptions{}); err != nil {
-		return fmt.Errorf("create minio bucket %s: %w", c.bucket, err)
-	}
-
-	// Allow public object reads for direct browser <img> / <video> playback.
+	// Ensure public object reads for direct browser <img> / <video> playback.
 	policy := fmt.Sprintf(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::%s/*"]}]}`, c.bucket)
 	if err := c.internal.SetBucketPolicy(ctx, c.bucket, policy); err != nil {
 		return fmt.Errorf("set minio bucket policy: %w", err)

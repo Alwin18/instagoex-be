@@ -42,6 +42,9 @@ type client struct {
 }
 
 func (c *client) sendJSON(v any) error {
+	if c.conn == nil {
+		return nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_ = c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))

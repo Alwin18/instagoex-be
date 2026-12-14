@@ -99,17 +99,30 @@ func createTestUser(t *testing.T, ctx context.Context, q *sqlc.Queries, pool *pg
 	return u.ID
 }
 
-func createReadyMedia(t *testing.T, ctx context.Context, pool *pgxpool.Pool, ownerID uuid.UUID, mediaType string) uuid.UUID {
+func createReadyMedia(t *testing.T, ctx context.Context, q *sqlc.Queries, pool *pgxpool.Pool, ownerID uuid.UUID, kind sqlc.MediaKind) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
 	key := fmt.Sprintf("itest/%s/%s.jpg", ownerID, id)
-	_, err := pool.Exec(ctx,
-		`INSERT INTO media_assets (id, owner_id, media_type, status, object_key, mime_type, size_bytes, width, height)
-		 VALUES ($1, $2, $3::media_type, 'ready', $4, 'image/jpeg', 1024, 1080, 1080)`,
-		id, ownerID, mediaType, key,
-	)
+	_, err := q.CreateMediaAsset(ctx, sqlc.CreateMediaAssetParams{
+		ID:        id,
+		OwnerID:   ownerID,
+		Kind:      kind,
+		MimeType:  "image/jpeg",
+		RawKey:    key,
+		Width:     1080,
+		Height:    1080,
+		SizeBytes: 1024,
+	})
 	if err != nil {
-		t.Fatalf("insert test media_asset failed: %v", err)
+		t.Fatalf("CreateMediaAsset failed: %v", err)
+	}
+	if _, err := q.MarkMediaAssetReady(ctx, sqlc.MarkMediaAssetReadyParams{
+		ID:           id,
+		OwnerID:      ownerID,
+		ProcessedKey: &key,
+		SizeBytes:    1024,
+	}); err != nil {
+		t.Fatalf("MarkMediaAssetReady failed: %v", err)
 	}
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM media_assets WHERE id = $1`, id)
@@ -132,9 +145,9 @@ func TestIntegrationFollowRequestConcurrencyAndAtomicity(t *testing.T) {
 		t.Fatalf("GetUserByID: %v", err)
 	}
 
-	status, err := userSvc.Follow(ctx, requesterID, targetRow.Username)
-	if err != nil || status != "requested" {
-		t.Fatalf("expected requested status, got %q err=%v", status, err)
+	followRes, err := userSvc.Follow(ctx, requesterID, targetRow.Username)
+	if err != nil || followRes == nil || followRes.Status != "requested" {
+		t.Fatalf("expected requested status, got %+v err=%v", followRes, err)
 	}
 
 	reqs, _, err := notifSvc.ListFollowRequests(ctx, targetID, "", 10)
@@ -173,7 +186,7 @@ func TestIntegrationPostCountersAndCursorPagination(t *testing.T) {
 	ctx := context.Background()
 
 	authorID := createTestUser(t, ctx, q, pool, "it_author", false)
-	mediaID := createReadyMedia(t, ctx, pool, authorID, "image")
+	mediaID := createReadyMedia(t, ctx, q, pool, authorID, sqlc.MediaKindPostImage)
 	postSvc := post.NewService(q, txMgr, noopStorage{})
 
 	// Create 3 posts sequentially for deterministic keyset cursor ordering.
@@ -249,16 +262,16 @@ func TestIntegrationPostCountersAndCursorPagination(t *testing.T) {
 	}
 
 	// Verify keyset cursor pagination across 2 pages of size 2 for author's home feed.
-	page1, meta1, err := postSvc.GetHomeFeed(ctx, authorID, "", 2)
+	page1, meta1, err := postSvc.HomeFeed(ctx, authorID, "", 2)
 	if err != nil {
-		t.Fatalf("GetHomeFeed page1: %v", err)
+		t.Fatalf("HomeFeed page1: %v", err)
 	}
 	if len(page1) != 2 || !meta1.HasMore || meta1.NextCursor == "" {
 		t.Fatalf("expected 2 items + HasMore=true on page1, got len=%d hasMore=%v", len(page1), meta1.HasMore)
 	}
-	page2, meta2, err := postSvc.GetHomeFeed(ctx, authorID, meta1.NextCursor, 2)
+	page2, meta2, err := postSvc.HomeFeed(ctx, authorID, meta1.NextCursor, 2)
 	if err != nil {
-		t.Fatalf("GetHomeFeed page2: %v", err)
+		t.Fatalf("HomeFeed page2: %v", err)
 	}
 	if len(page2) != 1 || meta2.HasMore {
 		t.Fatalf("expected 1 remaining item + HasMore=false on page2, got len=%d hasMore=%v", len(page2), meta2.HasMore)
@@ -316,7 +329,7 @@ func TestIntegrationExpiryCleanupPreservesHighlights(t *testing.T) {
 	ctx := context.Background()
 
 	userID := createTestUser(t, ctx, q, pool, "it_exp", false)
-	mediaID := createReadyMedia(t, ctx, pool, userID, "image")
+	mediaID := createReadyMedia(t, ctx, q, pool, userID, sqlc.MediaKindStoryMedia)
 
 	// Insert an expired story (must be archived, NOT deleted) and an expired note (must be deleted).
 	storyID := uuid.New()
@@ -447,7 +460,7 @@ func TestIntegrationAuthHTTPFlow(t *testing.T) {
 	}
 
 	// 4. Refresh token rotation
-	code, refResp := doJSON(http.MethodPost, "/api/v1/auth/refresh", map[string]string{
+	code, refResp := doJSON(http.MethodPost, "/api/v1/auth/refresh-token", map[string]string{
 		"refresh_token": refreshToken,
 	}, "")
 	if code != 200 || refResp["success"] != true {
